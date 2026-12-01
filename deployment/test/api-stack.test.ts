@@ -171,6 +171,66 @@ describe("ApiStack", () => {
       });
     });
 
+    it("projects job records into a usage table that never expires", () => {
+      const synthesised = template();
+      synthesised.hasResource("AWS::DynamoDB::Table", {
+        DeletionPolicy: "Retain",
+        Properties: Match.objectLike({
+          DeletionProtectionEnabled: true,
+          PointInTimeRecoverySpecification: {
+            PointInTimeRecoveryEnabled: true,
+          },
+          TimeToLiveSpecification: Match.absent(),
+          GlobalSecondaryIndexes: [
+            Match.objectLike({ IndexName: "byRpid" }),
+            Match.objectLike({ IndexName: "byPeriod" }),
+          ],
+        }),
+      });
+      synthesised.hasResourceProperties("AWS::Lambda::EventSourceMapping", {
+        EventSourceArn: { "Fn::GetAtt": ["Table", "StreamArn"] },
+        FunctionResponseTypes: ["ReportBatchItemFailures"],
+        BisectBatchOnFunctionError: true,
+        DestinationConfig: { OnFailure: { Destination: Match.anyValue() } },
+      });
+    });
+
+    it("lets the api write usage profiles and the upload handler read them", () => {
+      const synthesised = template();
+      const usageTable = Object.keys(
+        synthesised.findResources("AWS::DynamoDB::Table"),
+      ).find((id) => id.startsWith("UsageTable"));
+      const usageTableActions = (description: string) => {
+        const [fn] = Object.values(
+          synthesised.findResources("AWS::Lambda::Function", {
+            Properties: { Description: description },
+          }),
+        );
+        expect(fn.Properties.Environment.Variables.USAGE_TABLE_NAME).toEqual({
+          Ref: usageTable,
+        });
+        const [role] = fn.Properties.Role["Fn::GetAtt"];
+        return Object.values(synthesised.findResources("AWS::IAM::Policy"))
+          .filter((policy) =>
+            policy.Properties.Roles.some(
+              (policyRole: { Ref: string }) => policyRole.Ref === role,
+            ),
+          )
+          .flatMap((policy) => policy.Properties.PolicyDocument.Statement)
+          .filter((statement) =>
+            JSON.stringify(statement.Resource).includes(`"${usageTable}"`),
+          )
+          .flatMap((statement) => [statement.Action].flat());
+      };
+
+      const apiActions = usageTableActions("Serve the HTTP API");
+      expect(apiActions).toEqual(["dynamodb:PutItem"]);
+      const uploadActions = usageTableActions(
+        "Starts transcription jobs when triggered by S3 events",
+      );
+      expect(uploadActions).toEqual(["dynamodb:GetItem"]);
+    });
+
     it("leaves the x-ray daemon address at the lambda default", () => {
       Object.values(template().findResources("AWS::Lambda::Function")).forEach(
         (fn) => {
@@ -318,7 +378,7 @@ describe("ApiStack", () => {
       const applicationFunctions = Object.values(
         localTemplate().findResources("AWS::Lambda::Function"),
       ).filter((fn) => fn.Properties.Environment?.Variables?.APPLICATION_NAME);
-      expect(applicationFunctions).toHaveLength(7);
+      expect(applicationFunctions).toHaveLength(8);
       applicationFunctions.forEach((fn) => {
         expect(fn.Properties.Environment.Variables).toMatchObject({
           AWS_XRAY_CONTEXT_MISSING: "LOG_ERROR",

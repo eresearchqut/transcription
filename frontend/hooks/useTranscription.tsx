@@ -19,6 +19,8 @@ const API_ENDPOINT =
 export interface UseTranscriptionProps {
   jobId: string;
   initialTranscription?: Transcription;
+  /** False stops polling, as for an upload that failed before reaching S3. */
+  enabled?: boolean;
 }
 
 export interface UseTranscriptionState {
@@ -32,6 +34,7 @@ export interface UseTranscriptionState {
 export const useTranscription = ({
   jobId,
   initialTranscription,
+  enabled = true,
 }: UseTranscriptionProps): UseTranscriptionState => {
   const { getCurrentSession } = useAuth();
   const [transcription, setTranscription] = useState<Transcription | undefined>(
@@ -60,7 +63,7 @@ export const useTranscription = ({
           isTranslationFailed(transcription)
         : true));
   const { data } = useQuery({
-    enabled: !isPipelineCompleted,
+    enabled: enabled && !isPipelineCompleted,
     queryKey: ["transcription", jobId],
     queryFn: async (): Promise<Transcription> =>
       getter({

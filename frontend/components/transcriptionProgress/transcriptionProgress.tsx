@@ -27,6 +27,7 @@ export interface FileTranscriptionProgressProps
   filename: string;
   uploadProgress: number;
   isPreparingUpload?: boolean;
+  uploadFailed?: boolean;
   onPlayClick: (
     mediaUrl: string,
     transcriptUrl: string,
@@ -39,15 +40,26 @@ export interface FileTranscriptionProgressProps
 const isUploadComplete = (progress: number) => progress === 100;
 const UploadProgressStatus = ({
   isPreparingUpload,
+  failed,
   progress,
   processingText,
   completedText,
 }: {
   isPreparingUpload?: boolean;
+  failed?: boolean;
   progress: number;
   processingText: string;
   completedText: string;
 }) => {
+  if (failed) {
+    return (
+      <Text>
+        <MappedIcon icon={"exclamation-circle"} color={"red.600"} mr={2} />
+        Upload failed. Please try again.
+      </Text>
+    );
+  }
+
   if (isPreparingUpload) {
     return (
       <Text>
@@ -169,12 +181,21 @@ const TranslationStatus = ({
 
 export const TranscriptionProgress: FunctionComponent<
   FileTranscriptionProgressProps
-> = ({ jobId, filename, uploadProgress, isPreparingUpload, onPlayClick }) => {
+> = ({
+  jobId,
+  filename,
+  uploadProgress,
+  isPreparingUpload,
+  uploadFailed,
+  onPlayClick,
+}) => {
   const { transcription, isTranscribeCompleted, isPipelineCompleted } =
-    useTranscription({ jobId });
+    useTranscription({ jobId, enabled: !uploadFailed });
   const transcriptionStatus = mapTranscriptionStatus(transcription);
-  const uploadCompleted = isUploadComplete(uploadProgress);
+  const uploadCompleted = !uploadFailed && isUploadComplete(uploadProgress);
   const isTranscribeJobCompleted = transcriptionStatus === "COMPLETED";
+  const failed =
+    uploadFailed || transcriptionStatus === TranscriptionJobStatus.FAILED;
 
   return (
     <Alert
@@ -184,13 +205,7 @@ export const TranscriptionProgress: FunctionComponent<
           {filename}
         </Text>
       }
-      status={
-        isPipelineCompleted
-          ? "success"
-          : transcriptionStatus === TranscriptionJobStatus.FAILED
-            ? "error"
-            : "info"
-      }
+      status={isPipelineCompleted ? "success" : failed ? "error" : "info"}
       icon={
         <MappedIcon
           boxSize={[10, 12]}
@@ -198,7 +213,7 @@ export const TranscriptionProgress: FunctionComponent<
           icon={
             isTranscribeJobCompleted
               ? "file-check"
-              : transcriptionStatus === TranscriptionJobStatus.FAILED
+              : failed
                 ? "file-alert"
                 : "file"
           }
@@ -213,6 +228,7 @@ export const TranscriptionProgress: FunctionComponent<
         <VStack align={"flex-start"} gap={0} flexGrow={2}>
           <UploadProgressStatus
             isPreparingUpload={isPreparingUpload}
+            failed={uploadFailed}
             progress={uploadProgress}
             processingText={"Uploading. Please do not close your browser..."}
             completedText={"Upload successful"}

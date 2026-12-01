@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs";
-import type { Rpid } from "model";
+import { FEATURES_OFF, type Rpid } from "model";
 import { expect, fn, mocked } from "storybook/test";
 import { useFeatures } from "../../hooks/useFeatures";
 import { useRpids } from "../../hooks/useRpids";
@@ -19,7 +19,7 @@ const meta = {
   args: { onSubmit: fn() },
   beforeEach: () => {
     mocked(useFeatures).mockReturnValue({
-      features: { rpid: true },
+      features: { ...FEATURES_OFF, rpid: true },
       isLoading: false,
       isError: false,
     });
@@ -41,7 +41,7 @@ export const RpidFeatureOff: Story = {
   name: "RPID feature off",
   beforeEach: () => {
     mocked(useFeatures).mockReturnValue({
-      features: { rpid: false },
+      features: FEATURES_OFF,
       isLoading: false,
       isError: false,
     });
