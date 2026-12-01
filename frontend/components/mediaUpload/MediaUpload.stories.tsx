@@ -27,6 +27,8 @@ const meta = {
       rpids: RPIDS,
       isLoading: false,
       isError: false,
+      isFetched: true,
+      refetch: fn(),
     });
   },
 } satisfies Meta<typeof MediaUpload>;

@@ -20,7 +20,7 @@ Some features can be turned on and off while the service runs, without a deploy.
 
 | Flag | Turns on |
 | --- | --- |
-| `rpid` | Requiring each upload to be assigned an RPID, which the upload handler checks with the DMP. Set `DmpApiUrl`, `DmpTokenUrl` and `DmpCredentialsParameter` in the environment's parameters before turning it on, or every upload is rejected. |
+| `rpid` | Requiring each upload to be assigned an RPID, which the upload handler checks with the DMP. Users with no active plans see a message on the home page in place of the upload steps, and so does everyone when their plans can't be retrieved. Set `DmpApiUrl`, `DmpTokenUrl` and `DmpCredentialsParameter` in the environment's parameters before turning it on. Otherwise every user sees "Your research plans could not be retrieved." in place of the upload steps, and every upload is rejected. |
 
 A flag is off unless it is `true`, and every flag is off while the parameter doesn't exist. No stack creates the parameter, so a deploy never changes a flag. To change them:
 

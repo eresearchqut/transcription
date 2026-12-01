@@ -21,6 +21,8 @@ const meta = {
       rpids: RPIDS,
       isLoading: false,
       isError: false,
+      isFetched: true,
+      refetch: fn(),
     });
   },
 } satisfies Meta<typeof ResearchPlanOptions>;
@@ -59,6 +61,8 @@ export const Loading: Story = {
       rpids: undefined,
       isLoading: true,
       isError: false,
+      isFetched: false,
+      refetch: fn(),
     });
   },
   play: async ({ args }) => {
@@ -76,6 +80,8 @@ export const NoPlans: Story = {
       rpids: [],
       isLoading: false,
       isError: false,
+      isFetched: true,
+      refetch: fn(),
     });
   },
   play: async ({ args, canvas }) => {
@@ -96,6 +102,8 @@ export const Failed: Story = {
       rpids: undefined,
       isLoading: false,
       isError: true,
+      isFetched: true,
+      refetch: fn(),
     });
   },
   play: async ({ args, canvas }) => {

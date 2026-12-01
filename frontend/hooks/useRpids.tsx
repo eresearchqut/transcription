@@ -10,6 +10,10 @@ export interface UseRpidsState {
   rpids: Rpid[] | undefined;
   isLoading: boolean;
   isError: boolean;
+  /** True once a request for the plans has finished, whether or not it failed. */
+  isFetched: boolean;
+  /** Requests the plans again, even if they are not yet stale, and resolves with the answer. */
+  refetch: () => Promise<Pick<UseRpidsState, "rpids" | "isError">>;
 }
 
 /**
@@ -18,7 +22,7 @@ export interface UseRpidsState {
  */
 export const useRpids = (): UseRpidsState => {
   const { features } = useFeatures();
-  const { data, isLoading, isError } = useQuery({
+  const query = useQuery({
     queryKey: ["rpids"],
     queryFn: async (): Promise<Rpid[]> => {
       const rpids = await getter({ apiUrl: API_ENDPOINT, resource: "rpid" });
@@ -34,5 +38,14 @@ export const useRpids = (): UseRpidsState => {
     enabled: !!features?.rpid,
   });
 
-  return { rpids: data, isLoading, isError };
+  return {
+    rpids: query.data,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    isFetched: query.isFetched,
+    refetch: async () => {
+      const { data, isError } = await query.refetch();
+      return { rpids: data, isError };
+    },
+  };
 };
