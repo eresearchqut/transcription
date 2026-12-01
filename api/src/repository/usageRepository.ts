@@ -23,6 +23,16 @@ const WRITE_ONCE_ATTRIBUTES = new Set([
 ]);
 
 /**
+ * Removed when the latest image has none, as when a job or translation that
+ * failed is started again. Other attributes an image lacks are left alone, so
+ * replaying an older image doesn't remove metered units.
+ */
+const CLEARED_WHEN_ABSENT: (keyof UsageRecord)[] = [
+  "failureReason",
+  "translationFailureReason",
+];
+
+/**
  * Writes a job's usage from one stream image. The stream delivers a job's
  * images in the order DynamoDB applied them, and each image is complete, so
  * the latest write is the job's current state. The images' dates can't order
@@ -34,21 +44,29 @@ export const putUsageRecord = async (record: UsageRecord) => {
   const entries = Object.entries(attributes).filter(
     ([, value]) => value !== undefined,
   );
+  const removals = CLEARED_WHEN_ABSENT.filter(
+    (name) => record[name] === undefined,
+  );
 
   const assignments = entries.map(([name], index) =>
     WRITE_ONCE_ATTRIBUTES.has(name)
       ? `#n${index} = if_not_exists(#n${index}, :v${index})`
       : `#n${index} = :v${index}`,
   );
+  const removeClause =
+    removals.length > 0
+      ? ` remove ${removals.map((_, index) => `#r${index}`).join(", ")}`
+      : "";
 
   await dynamoDBClient.send(
     new UpdateItemCommand({
       TableName: usageTableName,
       Key: marshall({ pk, sk }),
-      UpdateExpression: `set ${assignments.join(", ")}`,
-      ExpressionAttributeNames: Object.fromEntries(
-        entries.map(([name], index) => [`#n${index}`, name]),
-      ),
+      UpdateExpression: `set ${assignments.join(", ")}${removeClause}`,
+      ExpressionAttributeNames: Object.fromEntries([
+        ...entries.map(([name], index) => [`#n${index}`, name]),
+        ...removals.map((name, index) => [`#r${index}`, name]),
+      ]),
       ExpressionAttributeValues: marshall(
         Object.fromEntries(
           entries.map(([, value], index) => [`:v${index}`, value]),

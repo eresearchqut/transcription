@@ -12,25 +12,25 @@ export const normaliseJobId = (jobId: string): string =>
   jobId.split("redacted-").at(-1) ?? jobId;
 
 /**
- * Records a job that Transcribe has already started. The handlers for the
- * job's status and output can write to its record first, so this adds to the
- * record and keeps what they wrote.
+ * Records that the upload was accepted, before its transcription starts, so
+ * that every delivery of the upload's event follows the same decision.
+ * Resolves false, leaving the record alone, when another delivery has already
+ * accepted or rejected the upload.
  */
-export const jobStarted = (
+export const jobAccepted = (
   identityId: string,
   jobId: string,
   outputKey: string,
   uploadEvent: Record<string, unknown>,
-  transcriptionResponse: StartTranscriptionJobResponse,
   metadata: Record<string, unknown>,
   usageLogged: boolean,
   rpid?: string,
   username?: string,
 ) =>
-  updateResources(identityId, jobId, {
+  createResource(identityId, jobId, {
+    accepted: true,
     outputKey,
     uploadEvent: JSON.parse(JSON.stringify(uploadEvent)),
-    transcriptionResponse: JSON.parse(JSON.stringify(transcriptionResponse)),
     metadata: JSON.parse(JSON.stringify(metadata)),
     rpid,
     username,
@@ -39,8 +39,25 @@ export const jobStarted = (
   });
 
 /**
+ * Adds Transcribe's answer to an accepted job. The handler for the job's
+ * status can write first, so this adds to the record and keeps what it wrote.
+ */
+export const jobStarted = (
+  identityId: string,
+  jobId: string,
+  transcriptionResponse: Pick<
+    StartTranscriptionJobResponse,
+    "TranscriptionJob"
+  >,
+) =>
+  updateResources(identityId, jobId, {
+    transcriptionResponse: JSON.parse(JSON.stringify(transcriptionResponse)),
+  });
+
+/**
  * Records a job that never started. Resolves false, leaving the record alone,
- * when the job already has one, as it does when S3 redelivers the upload event.
+ * when another delivery of the upload's event has already accepted or
+ * rejected the upload.
  */
 export const jobRejected = (
   identityId: string,
@@ -52,6 +69,7 @@ export const jobRejected = (
   username?: string,
 ) =>
   createResource(identityId, jobId, {
+    accepted: false,
     uploadEvent: JSON.parse(JSON.stringify(uploadEvent)),
     metadata: JSON.parse(JSON.stringify(metadata)),
     jobStatusUpdated: {
@@ -127,5 +145,8 @@ export const translationJob = (
 export const getTranscriptions = (identityId: string) =>
   getResources(identityId);
 
-export const getTranscription = (identityId: string, jobId: string) =>
-  getResource(identityId, jobId);
+export const getTranscription = (
+  identityId: string,
+  jobId: string,
+  consistentRead = false,
+) => getResource(identityId, jobId, consistentRead);

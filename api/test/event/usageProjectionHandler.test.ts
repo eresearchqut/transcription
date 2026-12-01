@@ -201,6 +201,64 @@ describe("usageProjectionHandler", () => {
     );
   });
 
+  it("drops failure reasons that the latest image no longer has", async () => {
+    const translated = (translationJob: Record<string, unknown>) =>
+      transcriptionRecord({
+        metadata: { ...transcriptionRecord().metadata, targetlanguage: "fr" },
+        audioSeconds: 612.5,
+        jobStatusUpdated: { detail: { TranscriptionJobStatus: "COMPLETED" } },
+        translationJob,
+      });
+    await handler(
+      event(
+        streamRecord(
+          "INSERT",
+          transcriptionRecord({
+            jobStatusUpdated: {
+              detail: {
+                TranscriptionJobStatus: "FAILED",
+                FailureReason: "The DMP could not be reached.",
+              },
+            },
+          }),
+          "1",
+        ),
+        streamRecord(
+          "MODIFY",
+          translated({
+            jobId: "",
+            status: "FAILED",
+            message: "ThrottlingException",
+          }),
+          "2",
+        ),
+        streamRecord(
+          "MODIFY",
+          translated({ jobId: "translation-1", status: "SUBMITTED" }),
+          "3",
+        ),
+      ),
+    );
+    // An image without the metered units, as a replayed older one would be.
+    const { audioSeconds: _, ...unmetered } = translated({
+      jobId: "translation-1",
+      status: "SUBMITTED",
+    });
+    await handler(event(streamRecord("REMOVE", unmetered, "4")));
+
+    const record = await getUsageRecord();
+    expect(record).not.toHaveProperty("failureReason");
+    expect(record).not.toHaveProperty("translationFailureReason");
+    expect(record).toEqual(
+      expect.objectContaining({
+        status: "COMPLETED",
+        translationStatus: "SUBMITTED",
+        audioSeconds: 612.5,
+        expiredAt: new Date(APPROXIMATE_CREATION_TIME * 1000).toISOString(),
+      }),
+    );
+  });
+
   it("is queryable by research project after the job has expired", async () => {
     await handler(event(streamRecord("INSERT", transcriptionRecord())));
     await handler(event(streamRecord("REMOVE", transcriptionRecord(), "2")));

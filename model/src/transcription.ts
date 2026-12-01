@@ -34,6 +34,12 @@ export interface Transcription {
    */
   rpid?: string;
   /**
+   * The upload handler's decision on the upload, written with the record so
+   * that every delivery of the upload's event follows it. Absent from records
+   * written before the decision was recorded.
+   */
+  accepted?: boolean;
+  /**
    * The uploader's QUT username, copied from their usage profile at upload.
    * Only set while the usage log is on.
    */

@@ -14,12 +14,13 @@ import dynamoDBClient from "./dynamoDBClient";
 const tableName = process.env.TABLE_NAME || "transcription";
 const TTL_DELTA = 60 * 60 * 24 * 14; // 14 days
 
-export const getResource = (pk: string, sk: string) =>
+export const getResource = (pk: string, sk: string, consistentRead = false) =>
   dynamoDBClient
     .send(
       new GetItemCommand({
         TableName: tableName,
         Key: marshall({ pk, sk }),
+        ConsistentRead: consistentRead,
       }),
     )
     .then((result) => result.Item && unmarshall(result.Item));
