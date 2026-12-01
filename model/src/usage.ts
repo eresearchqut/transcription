@@ -13,6 +13,11 @@ export interface UsageRecord {
    * upload was rejected or the `rpid` flag was off.
    */
   rpid?: string;
+  /**
+   * The uploader's QUT username, from their usage profile. Absent when the
+   * upload was rejected for having no profile.
+   */
+  username?: string;
 
   sourceLanguages?: string[];
   /**
@@ -52,3 +57,20 @@ export const usagePartitionKey = (identityId: string) =>
   `${USAGE_PK_PREFIX}${identityId}`;
 
 export const usageSortKey = (jobId: string) => `${USAGE_SK_PREFIX}${jobId}`;
+
+export const USAGE_PROFILE_SK = "PROFILE";
+
+/**
+ * The QUT username of an identity id, which the S3 keys the upload handler
+ * reads don't include. `PUT /user` writes it from the caller's ID token while
+ * the usage log is on, and the frontend calls it before each batch of uploads.
+ */
+export interface UsageProfile {
+  /** `USER#{identityId}` */
+  pk: string;
+  sk: typeof USAGE_PROFILE_SK;
+  identityId: string;
+  /** The `custom:uid` claim. */
+  username: string;
+  updatedAt: string;
+}

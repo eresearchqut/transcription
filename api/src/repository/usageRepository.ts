@@ -1,7 +1,16 @@
-import { UpdateItemCommand } from "@aws-sdk/client-dynamodb";
-import { marshall } from "@aws-sdk/util-dynamodb";
+import {
+  GetItemCommand,
+  PutItemCommand,
+  UpdateItemCommand,
+} from "@aws-sdk/client-dynamodb";
+import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 
-import type { UsageRecord } from "model";
+import {
+  USAGE_PROFILE_SK,
+  type UsageProfile,
+  type UsageRecord,
+  usagePartitionKey,
+} from "model";
 
 import dynamoDBClient from "./dynamoDBClient";
 
@@ -65,3 +74,36 @@ export const markUsageRecordExpired = (
       ExpressionAttributeValues: marshall({ ":expiredAt": expiredAt }),
     }),
   );
+
+export const putUsageProfile = (identityId: string, username: string) => {
+  const profile: UsageProfile = {
+    pk: usagePartitionKey(identityId),
+    sk: USAGE_PROFILE_SK,
+    identityId,
+    username,
+    updatedAt: new Date().toISOString(),
+  };
+  return dynamoDBClient.send(
+    new PutItemCommand({ TableName: usageTableName, Item: marshall(profile) }),
+  );
+};
+
+/**
+ * Reads consistently, because the frontend writes the profile moments before
+ * the upload that triggers this read.
+ */
+export const getUsageProfile = async (
+  identityId: string,
+): Promise<UsageProfile | undefined> => {
+  const { Item } = await dynamoDBClient.send(
+    new GetItemCommand({
+      TableName: usageTableName,
+      Key: marshall({
+        pk: usagePartitionKey(identityId),
+        sk: USAGE_PROFILE_SK,
+      }),
+      ConsistentRead: true,
+    }),
+  );
+  return Item ? (unmarshall(Item) as UsageProfile) : undefined;
+};

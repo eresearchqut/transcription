@@ -34,6 +34,11 @@ export interface Transcription {
    */
   rpid?: string;
   /**
+   * The uploader's QUT username, copied from their usage profile at upload.
+   * Only set while the usage log is on.
+   */
+  username?: string;
+  /**
    * Whether the usage log was on when the upload was processed. Only these
    * jobs get a usage record, as only their uploaders could have seen the log
    * described on the landing page.

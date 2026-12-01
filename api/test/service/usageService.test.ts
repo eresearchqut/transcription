@@ -30,6 +30,7 @@ describe("usageService", () => {
     const record = toUsageRecord(
       transcription({
         rpid: "RPID-1234",
+        username: "testuid",
         audioSeconds: 128.4,
         summaryUsage: { inputTokens: 900, outputTokens: 120 },
         translationCharacters: 4321,
@@ -43,6 +44,7 @@ describe("usageService", () => {
         identityId: IDENTITY_ID,
         jobId: JOB_ID,
         rpid: "RPID-1234",
+        username: "testuid",
         sourceLanguages: ["en-AU", "fr-FR"],
         targetLanguage: "es",
         mimeType: "audio/wav",

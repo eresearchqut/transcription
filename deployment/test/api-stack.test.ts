@@ -185,6 +185,42 @@ describe("ApiStack", () => {
       });
     });
 
+    it("lets the api write usage profiles and the upload handler read them", () => {
+      const synthesised = template();
+      const usageTable = Object.keys(
+        synthesised.findResources("AWS::DynamoDB::Table"),
+      ).find((id) => id.startsWith("UsageTable"));
+      const usageTableActions = (description: string) => {
+        const [fn] = Object.values(
+          synthesised.findResources("AWS::Lambda::Function", {
+            Properties: { Description: description },
+          }),
+        );
+        expect(fn.Properties.Environment.Variables.USAGE_TABLE_NAME).toEqual({
+          Ref: usageTable,
+        });
+        const [role] = fn.Properties.Role["Fn::GetAtt"];
+        return Object.values(synthesised.findResources("AWS::IAM::Policy"))
+          .filter((policy) =>
+            policy.Properties.Roles.some(
+              (policyRole: { Ref: string }) => policyRole.Ref === role,
+            ),
+          )
+          .flatMap((policy) => policy.Properties.PolicyDocument.Statement)
+          .filter((statement) =>
+            JSON.stringify(statement.Resource).includes(`"${usageTable}"`),
+          )
+          .flatMap((statement) => [statement.Action].flat());
+      };
+
+      const apiActions = usageTableActions("Serve the HTTP API");
+      expect(apiActions).toEqual(["dynamodb:PutItem"]);
+      const uploadActions = usageTableActions(
+        "Starts transcription jobs when triggered by S3 events",
+      );
+      expect(uploadActions).toEqual(["dynamodb:GetItem"]);
+    });
+
     it("leaves the x-ray daemon address at the lambda default", () => {
       Object.values(template().findResources("AWS::Lambda::Function")).forEach(
         (fn) => {

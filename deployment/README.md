@@ -21,7 +21,7 @@ Some features can be turned on and off while the service runs, without a deploy.
 | Flag | Turns on |
 | --- | --- |
 | `rpid` | Requiring each upload to be assigned an RPID, which the upload handler checks with the DMP. Set `DmpApiUrl`, `DmpTokenUrl` and `DmpCredentialsParameter` in the environment's parameters before turning it on, or every upload is rejected. |
-| `usageLog` | Recording jobs in the permanent usage table, and the landing page's "Usage information" section that tells users so. The upload handler decides this once for each job. A job uploaded while it is on is recorded until it expires, even if it is turned off before then. A job uploaded while it is off is never recorded, even if it is turned on before the job finishes or expires. |
+| `usageLog` | Recording jobs in the permanent usage table, and the landing page's "Usage information" section that tells users so. The upload handler decides this once for each job. A job uploaded while it is on is recorded until it expires, even if it is turned off before then. A job uploaded while it is off is never recorded, even if it is turned on before the job finishes or expires. While it is on, the upload handler rejects uploads from anyone without a usage profile (see [Usage log](#usage-log)), so a page opened before the frontend that writes profiles was deployed fails its uploads until it is reloaded. |
 
 A flag is off unless it is `true`, and every flag is off while the parameter doesn't exist. No stack creates the parameter, so a deploy never changes a flag. To change them:
 
@@ -36,6 +36,8 @@ Locally, `bin/seed-local-parameters.ts` turns on every flag the parameter doesn'
 ## Usage log
 
 `UsageProjectionFunction` reads the job table's stream and writes each change to a recorded job into the usage table. Every stream record holds the whole job, so the usage record is written from the latest one. The job record keeps its own `startedAt`, which gives the usage record its `startedAt` and `usageMonth` whichever stream record arrives first.
+
+The usage table also holds a profile for each uploader, keyed `USER#{identityId}` and `PROFILE`, with the `custom:uid` claim from their ID token as `username`. The upload handler only has the identity id from the S3 key, and Cognito can't look a user up by `custom:qutIdentityId`, so the frontend calls `PUT /user` before each batch of uploads and the API writes the profile from the token. The upload handler copies the username onto the job record, and the projection copies it to the usage record. `PUT /user` writes nothing while `usageLog` is off. The profile has no `rpid` or `usageMonth`, so neither index includes it.
 
 Stream records that still fail after three retries are skipped, and a message naming their shard and sequence numbers goes to `UsageProjectionDlq`. The message holds no job data. It points at records the stream keeps for 24 hours, after which they can't be read back.
 

@@ -6,6 +6,8 @@ Uploads use researcher1001's fake plans in `scripts/ministack/dmp`, so the suite
 
 The usage test follows the DynamoDB stream from the job table to the usage table. It waits for the completed job's usage record, deletes the job record to stand in for its TTL expiry, and checks that the usage record survives with `expiredAt` set.
 
+The usage log is on locally, so the upload handler rejects uploads from an identity with no usage profile. The frontend writes the profile with `PUT /user`, which needs an ID token, so the suite writes researcher1001's profile to the usage table itself before the first upload.
+
 ## Running it
 
 The suite needs a deployed local stack and does not start one:

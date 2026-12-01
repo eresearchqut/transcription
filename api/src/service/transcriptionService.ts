@@ -25,6 +25,7 @@ export const jobStarted = (
   metadata: Record<string, unknown>,
   usageLogged: boolean,
   rpid?: string,
+  username?: string,
 ) =>
   updateResources(identityId, jobId, {
     outputKey,
@@ -32,6 +33,7 @@ export const jobStarted = (
     transcriptionResponse: JSON.parse(JSON.stringify(transcriptionResponse)),
     metadata: JSON.parse(JSON.stringify(metadata)),
     rpid,
+    username,
     usageLogged,
     startedAt: new Date().toISOString(),
   });
@@ -47,6 +49,7 @@ export const jobRejected = (
   metadata: Record<string, unknown>,
   failureReason: string,
   usageLogged: boolean,
+  username?: string,
 ) =>
   createResource(identityId, jobId, {
     uploadEvent: JSON.parse(JSON.stringify(uploadEvent)),
@@ -57,6 +60,7 @@ export const jobRejected = (
         FailureReason: failureReason,
       },
     },
+    username,
     usageLogged,
     startedAt: new Date().toISOString(),
   });

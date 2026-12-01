@@ -302,6 +302,7 @@ export class ApiStack extends cdk.Stack {
       },
       environment: {
         TABLE_NAME: dataTable.tableName,
+        USAGE_TABLE_NAME: usageTable.tableName,
         BUCKET_NAME: dataBucket.bucketName,
         APPLICATION_NAME: props.parameters.ApplicationName,
         ENVIRONMENT: props.parameters.Environment,
@@ -312,6 +313,7 @@ export class ApiStack extends cdk.Stack {
       ...vpcConfiguration,
     });
     dataTable.grantReadWriteData(apiFunction);
+    usageTable.grant(apiFunction, "dynamodb:PutItem");
     dmpCredentials?.grantRead(apiFunction);
     featureFlags.grantRead(apiFunction);
 
@@ -415,6 +417,7 @@ export class ApiStack extends cdk.Stack {
         },
         environment: {
           TABLE_NAME: dataTable.tableName,
+          USAGE_TABLE_NAME: usageTable.tableName,
           BUCKET_NAME: dataBucket.bucketName,
           APPLICATION_NAME: props.parameters.ApplicationName,
           ENVIRONMENT: props.parameters.Environment,
@@ -435,6 +438,7 @@ export class ApiStack extends cdk.Stack {
       }),
     );
     dataTable.grantReadWriteData(jobStartFunction);
+    usageTable.grant(jobStartFunction, "dynamodb:GetItem");
     dataBucket.grantReadWrite(jobStartFunction);
     dmpCredentials?.grantRead(jobStartFunction);
     featureFlags.grantRead(jobStartFunction);

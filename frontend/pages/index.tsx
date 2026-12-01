@@ -9,16 +9,21 @@ import type { MediaPlayerDrawerProps } from "@/components/mediaPlayerDrawer/medi
 import { MediaUpload, type TranscribeProps } from "@/components/mediaUpload";
 import { TranscriptionProgress } from "@/components/transcriptionProgress";
 import type { NextPageWithLayout } from "@/pages/_app";
+import { putter } from "../client/fetchers";
 import { useAnalytics } from "../context/analytics-context";
 import { useAuth } from "../context/auth-context";
 import AuthenticatedLayout from "../layout/authenticatedLayout";
 import { encodeFilename } from "../utils/filename";
+
+const API_ENDPOINT =
+  process.env.NEXT_PUBLIC_API_ENDPOINT || "http://localhost:3001";
 
 interface UploadProps {
   filename: string;
   uploadProgressPercent: number;
   isPreparingUpload: boolean;
   uploaded: boolean;
+  uploadFailed?: boolean;
   transcriptionProgress: any;
 }
 
@@ -57,6 +62,9 @@ const Upload: NextPageWithLayout = () => {
   );
 
   const uploadFiles = (transcribeProps: TranscribeProps, files: File[]) => {
+    // While the usage log is on, the upload handler rejects uploads from an
+    // identity whose username this hasn't recorded.
+    const userRecorded = putter({ apiUrl: API_ENDPOINT, resource: "user" });
     const uploadFile = (
       file: File,
       {
@@ -105,7 +113,8 @@ const Upload: NextPageWithLayout = () => {
         };
       });
 
-      getCurrentSession()
+      userRecorded
+        .then(() => getCurrentSession())
         .then(() =>
           uploadData({
             path: key,
@@ -118,14 +127,17 @@ const Upload: NextPageWithLayout = () => {
                   (transferredBytes / (totalBytes ?? 1)) * 100;
 
                 setUploadProps((current) => {
+                  // Amplify keeps uploading a multipart upload's other parts
+                  // after one fails, and they report progress after the
+                  // failure, or after the user has cleared the entry.
+                  if (!current[id] || current[id].uploadFailed) return current;
                   return {
                     ...current,
                     [id]: {
-                      filename: file.name,
+                      ...current[id],
                       uploadProgressPercent: progressPercent,
                       isPreparingUpload: false,
                       uploaded: false,
-                      transcriptionProgress: undefined,
                     },
                   };
                 });
@@ -156,6 +168,7 @@ const Upload: NextPageWithLayout = () => {
                 ...current[id],
                 isPreparingUpload: false,
                 uploaded: false,
+                uploadFailed: true,
               },
             };
           });
@@ -169,7 +182,8 @@ const Upload: NextPageWithLayout = () => {
 
   const uploadEntries = Object.entries(uploadProps);
   const uploadsComplete =
-    uploadEntries.length > 0 && uploadEntries.every(([, p]) => p.uploaded);
+    uploadEntries.length > 0 &&
+    uploadEntries.every(([, p]) => p.uploaded || p.uploadFailed);
 
   return (
     <>
@@ -184,7 +198,12 @@ const Upload: NextPageWithLayout = () => {
             uploadEntries.map(
               ([
                 key,
-                { filename, uploadProgressPercent, isPreparingUpload },
+                {
+                  filename,
+                  uploadProgressPercent,
+                  isPreparingUpload,
+                  uploadFailed,
+                },
               ]) => (
                 <TranscriptionProgress
                   key={key}
@@ -192,6 +211,7 @@ const Upload: NextPageWithLayout = () => {
                   filename={filename}
                   uploadProgress={uploadProgressPercent}
                   isPreparingUpload={isPreparingUpload}
+                  uploadFailed={uploadFailed}
                   onPlayClick={onPlayClick}
                 />
               ),

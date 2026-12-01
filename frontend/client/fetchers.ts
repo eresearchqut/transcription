@@ -2,7 +2,7 @@ import { fetchAuthSession } from "aws-amplify/auth";
 
 export interface FetcherProps {
   apiUrl: string;
-  resource: "transcription" | "rpid";
+  resource: "transcription" | "rpid" | "user";
   id?: string | string[];
   params?: any;
   init?: RequestInit;
@@ -88,3 +88,28 @@ export const getter = (props: FetcherProps) =>
         response.ok ? response.json() : rejectApiError(response),
       ),
   );
+
+/**
+ * Unlike `getter`, rejects when there is no token, because no later poll
+ * repeats a skipped write.
+ */
+export const putter = (props: FetcherProps) =>
+  getHeaders().then((headers) => {
+    if (headers === undefined) {
+      throw new Error("Auth token unavailable");
+    }
+    return fetch(buildApiEndpoint(props), {
+      ...props.init,
+      method: "PUT",
+      headers,
+    }).then((response) => {
+      // The API's error handler answers in plain text, which rejectApiError
+      // can't parse.
+      if (!response.ok) {
+        throw new ApiError(
+          `PUT /${props.resource} failed with ${response.status}`,
+          response.status,
+        );
+      }
+    });
+  });

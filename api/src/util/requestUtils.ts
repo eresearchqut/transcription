@@ -6,6 +6,7 @@ interface Claims {
   identities?: { userId?: string }[];
   "cognito:username"?: string;
   "custom:qutIdentityId"?: string;
+  "custom:uid"?: string;
   "custom:eResearchGroups"?: string;
 }
 
@@ -14,7 +15,7 @@ export const getClaims = (request: Request): Claims => {
   if (token) {
     try {
       const base64decoded = Buffer.from(token.split(".")[1], "base64").toString(
-        "ascii",
+        "utf8",
       );
       return JSON.parse(base64decoded);
     } catch (e) {
@@ -50,6 +51,15 @@ export const getIdentityId = (request: Request) => {
     throw new Error("Missing identity id");
   }
   return identityId;
+};
+
+/** The QUT username, which the QUT identity provider maps to `custom:uid`. */
+export const getUid = (request: Request) => {
+  const uid = getClaims(request)["custom:uid"];
+  if (uid === undefined) {
+    throw new Error("Missing uid");
+  }
+  return uid;
 };
 
 export const getRoles = (request: Request) => {

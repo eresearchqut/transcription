@@ -15,6 +15,7 @@ import {
   DynamoDBClient,
   GetItemCommand,
   ListTablesCommand,
+  PutItemCommand,
 } from "@aws-sdk/client-dynamodb";
 import {
   DeleteObjectsCommand,
@@ -25,7 +26,13 @@ import {
 } from "@aws-sdk/client-s3";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 
-import { type UsageRecord, usagePartitionKey, usageSortKey } from "model";
+import {
+  USAGE_PROFILE_SK,
+  type UsageProfile,
+  type UsageRecord,
+  usagePartitionKey,
+  usageSortKey,
+} from "model";
 
 import type { TranscriptDocument } from "../../src/util/transcript";
 
@@ -50,6 +57,8 @@ const s3 = new S3Client(clientConfig);
 const ddb = new DynamoDBClient(clientConfig);
 
 const identityId = "researcher1001";
+// The custom:uid of researcher1001 in scripts/ministack/cognito-users.json.
+const username = "researcher1";
 
 // Plans of researcher1001 that the Compose stand-in for the DMP serves, from
 // scripts/ministack/dmp.
@@ -228,6 +237,19 @@ const getObject = (key: string) =>
 beforeAll(async () => {
   tableName = await resolveTableName("Table");
   usageTableName = await resolveTableName("UsageTable");
+  // The usage log is on locally, so the upload handler rejects uploads from an
+  // identity with no profile. The frontend writes it with PUT /user, which
+  // needs an ID token this suite doesn't have.
+  const profile: UsageProfile = {
+    pk: usagePartitionKey(identityId),
+    sk: USAGE_PROFILE_SK,
+    identityId,
+    username,
+    updatedAt: new Date().toISOString(),
+  };
+  await ddb.send(
+    new PutItemCommand({ TableName: usageTableName, Item: marshall(profile) }),
+  );
 }, 30_000);
 
 afterAll(async () => {
@@ -472,6 +494,7 @@ describe("usage audit log", () => {
         identityId,
         jobId,
         rpid: ACTIVE_RPID,
+        username,
         sourceLanguages: ["en-AU"],
         mimeType: "audio/mpeg",
         piiRedaction: false,

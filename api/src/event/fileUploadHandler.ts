@@ -14,11 +14,15 @@ import xray from "aws-xray-sdk";
 import { getRpid } from "../client/dmpClient";
 import { getFeatureFlags } from "../client/featureFlagsClient";
 import s3client from "../client/s3Client";
+import { getUsageProfile } from "../repository/usageRepository";
 import { jobRejected, jobStarted } from "../service/transcriptionService";
 
 const region = process.env.AWS_REGION || "ap-southeast-2";
 const transcribeBucket = process.env.BUCKET_NAME || "transcriptions";
 const uploadPattern = /^users\/([^/]+)\/([^/]+)\.upload$/;
+
+const MISSING_PROFILE_REJECTION =
+  "This upload couldn't be processed. Please reload the page and upload the file again. If the problem persists, contact eResearch support at eresearch@qut.edu.au.";
 
 const transcribeClient = new TranscribeClient({ region });
 
@@ -59,6 +63,7 @@ export const handler = async (event: S3Event) => {
   // read fails the invocation and Lambda retries the S3 event.
   const { rpid: rpidRequired, usageLog } = await getFeatureFlags();
   let uploadsCount = 0;
+  let retryError: unknown;
   for (const record of event.Records) {
     try {
       // S3 encodes spaces as "+" and percent-encodes other characters; normalise both. https://stackoverflow.com/a/61869212
@@ -91,17 +96,40 @@ export const handler = async (event: S3Event) => {
         headResponse.Metadata["enablePiiRedaction".toLowerCase()],
       );
 
-      const rpidCheck = rpidRequired
-        ? await checkRpid(identityId, headResponse.Metadata.rpid)
-        : { rpid: undefined };
-      if ("rejection" in rpidCheck) {
+      // The usage log names the uploader, but the key only gives their
+      // identity id, so the frontend records their username with PUT /user
+      // before it uploads.
+      let username: string | undefined;
+      if (usageLog) {
+        try {
+          username = (await getUsageProfile(identityId))?.username;
+        } catch (error) {
+          // A failed read isn't a missing profile, so the job is neither
+          // started nor rejected. The invocation fails after the other
+          // records, and Lambda retries the event.
+          console.error(
+            `Failed to read the usage profile of ${identityId}`,
+            error,
+          );
+          retryError ??= error;
+          continue;
+        }
+      }
+      const check =
+        usageLog && !username
+          ? { rejection: MISSING_PROFILE_REJECTION }
+          : rpidRequired
+            ? await checkRpid(identityId, headResponse.Metadata.rpid)
+            : { rpid: undefined };
+      if ("rejection" in check) {
         const recorded = await jobRejected(
           identityId,
           jobId,
           record.s3,
           headResponse.Metadata,
-          rpidCheck.rejection,
+          check.rejection,
           usageLog,
+          username,
         );
         if (!recorded) {
           console.log(
@@ -175,7 +203,8 @@ export const handler = async (event: S3Event) => {
           transcriptionResponse,
           headResponse.Metadata,
           usageLog,
-          rpidCheck.rpid,
+          check.rpid,
+          username,
         ).then(() => uploadsCount++);
       } catch (error) {
         console.error("Failed to save job details", error);
@@ -183,6 +212,9 @@ export const handler = async (event: S3Event) => {
     } catch (e) {
       console.error(e);
     }
+  }
+  if (retryError) {
+    throw retryError;
   }
   return `Processed ${uploadsCount} uploads`;
 };

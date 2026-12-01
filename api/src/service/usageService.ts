@@ -45,6 +45,7 @@ export const toUsageRecord = (record: Transcription): UsageRecord => {
     jobId: record.sk,
 
     rpid: record.rpid,
+    username: record.username,
 
     sourceLanguages: splitLanguages(metadata.languages),
     resolvedLanguage: resolvedLanguage(record),
