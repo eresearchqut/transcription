@@ -1,4 +1,4 @@
-import { Box, Spinner, Stack, Text, VStack } from "@chakra-ui/react";
+import { Box, HStack, Spinner, Stack, Text, VStack } from "@chakra-ui/react";
 import { lowerCase } from "lodash";
 import {
   enableGenerateSummary,
@@ -13,6 +13,10 @@ import {
   type UseTranscriptionProps,
   useTranscription,
 } from "../../hooks/useTranscription";
+import {
+  DeleteTranscription,
+  type DeleteTranscriptionProps,
+} from "../deleteTranscription";
 import { MappedIcon } from "../mappedIcon";
 import { TranscriptionDownloadOptions } from "../transcriptionDownloadOptions/transcriptionDownloadOptions";
 import { Alert } from "../ui/alert";
@@ -35,6 +39,8 @@ export interface FileTranscriptionProgressProps
     languages?: (string | undefined)[],
     speakers?: string[],
   ) => void;
+  onDeleted?: DeleteTranscriptionProps["onDeleted"];
+  deletedFocusEl?: DeleteTranscriptionProps["finalFocusEl"];
 }
 
 const isUploadComplete = (progress: number) => progress === 100;
@@ -188,6 +194,8 @@ export const TranscriptionProgress: FunctionComponent<
   isPreparingUpload,
   uploadFailed,
   onPlayClick,
+  onDeleted,
+  deletedFocusEl,
 }) => {
   const { transcription, isTranscribeCompleted, isPipelineCompleted } =
     useTranscription({ jobId, enabled: !uploadFailed });
@@ -248,12 +256,22 @@ export const TranscriptionProgress: FunctionComponent<
             />
           )}
         </VStack>
-        {isTranscribeCompleted && (
-          <TranscriptionDownloadOptions
-            initialTranscription={transcription!}
-            handlePlayClick={onPlayClick}
-          />
-        )}
+        <HStack gap={2} align={"flex-start"}>
+          {isTranscribeCompleted && (
+            <TranscriptionDownloadOptions
+              initialTranscription={transcription!}
+              handlePlayClick={onPlayClick}
+            />
+          )}
+          {transcription && (
+            <DeleteTranscription
+              jobId={jobId}
+              initialTranscription={transcription}
+              onDeleted={onDeleted}
+              finalFocusEl={deletedFocusEl}
+            />
+          )}
+        </HStack>
       </Stack>
     </Alert>
   );

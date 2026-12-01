@@ -1,6 +1,8 @@
 import { PutItemCommand } from "@aws-sdk/client-dynamodb";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -207,5 +209,47 @@ describe("translateJobStateChangeHandler", () => {
     const record = (await getResource(identityId, jobId)) as Transcription;
     expect(record.translationJob?.status).toEqual("FAILED");
     expect(record.translationJob?.message).toEqual("boom");
+  });
+
+  test.each([
+    "COMPLETED",
+    "FAILED",
+  ])("removes the translation of a deleted job when its translation is %s", async (jobStatus) => {
+    const outputKey = `${outputPrefix}es.source.xlf`;
+    translateClientMock.on(DescribeTextTranslationJobCommand).resolves({
+      TextTranslationJobProperties: {
+        JobName: jobName,
+        JobStatus: jobStatus,
+        TargetLanguageCodes: ["es"],
+        OutputDataConfig: { S3Uri: `s3://${bucket}/${outputPrefix}` },
+      },
+    });
+    s3ClientMock.on(ListObjectsV2Command).resolves({});
+    s3ClientMock
+      .on(ListObjectsV2Command, {
+        Prefix: `translations/output/${identityId}/${jobId}/`,
+      })
+      .resolves({ Contents: [{ Key: outputKey }] });
+
+    const result = await handler({
+      detail: { jobId: translateJobId, jobStatus },
+    });
+
+    expect(result).toEqual("Transcription deleted");
+    expect(s3ClientMock).toHaveReceivedCommandWith(DeleteObjectCommand, {
+      Bucket: bucket,
+      Key: outputKey,
+    });
+    for (const prefix of [
+      `users/${identityId}/translations/${jobId}/`,
+      `translations/input/${identityId}/${jobId}/`,
+    ]) {
+      expect(s3ClientMock).toHaveReceivedCommandWith(ListObjectsV2Command, {
+        Bucket: bucket,
+        Prefix: prefix,
+      });
+    }
+    expect(s3ClientMock).not.toHaveReceivedCommand(PutObjectCommand);
+    expect(await getResource(identityId, jobId)).toBeUndefined();
   });
 });

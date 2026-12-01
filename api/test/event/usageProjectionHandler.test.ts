@@ -6,6 +6,7 @@ import type { UsageRecord } from "model";
 
 import { handler } from "../../src/event/usageProjectionHandler";
 import dynamoDBClient from "../../src/repository/dynamoDBClient";
+import { recordUsageOfDeletedJob } from "../../src/service/usageService";
 
 const usageTableName = process.env.USAGE_TABLE_NAME || "transcription-usage";
 
@@ -40,6 +41,10 @@ const unstampedRecord = () => {
 
 const APPROXIMATE_CREATION_TIME = 1786000000;
 
+/**
+ * A REMOVE is TTL's unless it says otherwise, since that is what these tests
+ * mostly cover. DynamoDB names itself as the remover of an expired item.
+ */
 const streamRecord = (
   eventName: DynamoDBRecord["eventName"],
   image: Record<string, unknown>,
@@ -47,6 +52,9 @@ const streamRecord = (
 ): DynamoDBRecord => ({
   eventID: `event-${sequenceNumber}`,
   eventName,
+  ...(eventName === "REMOVE" && {
+    userIdentity: { type: "Service", principalId: "dynamodb.amazonaws.com" },
+  }),
   dynamodb: {
     SequenceNumber: sequenceNumber,
     ApproximateCreationDateTime: APPROXIMATE_CREATION_TIME,
@@ -55,6 +63,16 @@ const streamRecord = (
       : { NewImage: marshall(image) }),
   },
 });
+
+/** The API deleting the job, which leaves no user identity on the record. */
+const deletion = (image: Record<string, unknown>, sequenceNumber: string) => {
+  const { userIdentity: _, ...record } = streamRecord(
+    "REMOVE",
+    image,
+    sequenceNumber,
+  );
+  return record;
+};
 
 const event = (...records: DynamoDBRecord[]) =>
   ({ Records: records }) as DynamoDBStreamEvent;
@@ -199,6 +217,73 @@ describe("usageProjectionHandler", () => {
     expect(record?.expiredAt).toEqual(
       new Date(APPROXIMATE_CREATION_TIME * 1000).toISOString(),
     );
+    expect(record).not.toHaveProperty("deletedAt");
+  });
+
+  it("records a user's deletion rather than an expiry", async () => {
+    const deleting = transcriptionRecord({
+      audioSeconds: 612.5,
+      jobStatusUpdated: { detail: { TranscriptionJobStatus: "COMPLETED" } },
+      deletedAt: "2026-08-07T09:00:00.000Z",
+    });
+    await handler(
+      event(
+        streamRecord("INSERT", transcriptionRecord(), "1"),
+        streamRecord("MODIFY", deleting, "2"),
+        deletion(deleting, "3"),
+      ),
+    );
+
+    const record = await getUsageRecord();
+    expect(record).toEqual(
+      expect.objectContaining({
+        status: "COMPLETED",
+        audioSeconds: 612.5,
+        deletedAt: "2026-08-07T09:00:00.000Z",
+      }),
+    );
+    expect(record).not.toHaveProperty("expiredAt");
+  });
+
+  it("keeps the usage a handler recorded after the job was deleted", async () => {
+    const deleting = transcriptionRecord({
+      deletedAt: "2026-08-07T09:00:00.000Z",
+    });
+    await handler(
+      event(
+        streamRecord("INSERT", transcriptionRecord(), "1"),
+        streamRecord("MODIFY", deleting, "2"),
+      ),
+    );
+    await recordUsageOfDeletedJob(IDENTITY_ID, JOB_ID, {
+      audioSeconds: 612.5,
+      summaryUsage: { inputTokens: 900, outputTokens: 120 },
+    });
+    await handler(event(deletion(deleting, "3")));
+
+    expect(await getUsageRecord()).toEqual(
+      expect.objectContaining({
+        audioSeconds: 612.5,
+        summaryInputTokens: 900,
+        summaryOutputTokens: 120,
+        deletedAt: "2026-08-07T09:00:00.000Z",
+      }),
+    );
+  });
+
+  it("dates a deletion by its stream record when the job wasn't marked deleted", async () => {
+    await handler(
+      event(
+        streamRecord("INSERT", transcriptionRecord(), "1"),
+        deletion(transcriptionRecord(), "2"),
+      ),
+    );
+
+    const record = await getUsageRecord();
+    expect(record?.deletedAt).toEqual(
+      new Date(APPROXIMATE_CREATION_TIME * 1000).toISOString(),
+    );
+    expect(record).not.toHaveProperty("expiredAt");
   });
 
   it("drops failure reasons that the latest image no longer has", async () => {

@@ -1,6 +1,8 @@
 import { PutItemCommand } from "@aws-sdk/client-dynamodb";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -22,7 +24,11 @@ import type { Transcription } from "model";
 
 import { handler } from "../../src/event/translateStartHandler";
 import dynamoDBClient from "../../src/repository/dynamoDBClient";
-import { getResource } from "../../src/repository/repository";
+import {
+  getResource,
+  markResourceDeleted,
+} from "../../src/repository/repository";
+import { getUsageRecord, logUsage } from "../helpers/usage";
 
 const tableName = process.env.TABLE_NAME || "transcription";
 const bucket = process.env.BUCKET_NAME || "transcriptions";
@@ -195,6 +201,54 @@ describe("translateStartHandler", () => {
     );
     expect(translateClientMock).not.toHaveReceivedCommand(
       StartTextTranslationJobCommand,
+    );
+  });
+
+  test("does not translate a job that has been deleted", async () => {
+    await putRecord({ targetlanguage: "es" });
+    await markResourceDeleted(identityId, jobId);
+
+    const result = await handler({ detail: { TranscriptionJobName: jobName } });
+
+    expect(result).toEqual("Transcription deleted");
+    expect(translateClientMock).not.toHaveReceivedCommand(
+      StartTextTranslationJobCommand,
+    );
+    expect(s3ClientMock).not.toHaveReceivedCommand(PutObjectCommand);
+  });
+
+  test("removes the XLIFF when the job is deleted as its translation starts, and records its characters", async () => {
+    const inputKey = `translations/input/${identityId}/${jobId}/source.xlf`;
+    await putRecord({ targetlanguage: "es" });
+    await logUsage(identityId, jobId);
+    transcribeClientMock
+      .on(GetTranscriptionJobCommand)
+      .resolves({ TranscriptionJob: { LanguageCode: "en-US" } });
+    translateClientMock
+      .on(StartTextTranslationJobCommand)
+      .callsFake(async () => {
+        await markResourceDeleted(identityId, jobId);
+        return { JobId: "tjid", JobStatus: "SUBMITTED" };
+      });
+    s3ClientMock.on(ListObjectsV2Command).resolves({});
+    s3ClientMock
+      .on(ListObjectsV2Command, {
+        Prefix: `translations/input/${identityId}/${jobId}/`,
+      })
+      .resolves({ Contents: [{ Key: inputKey }] });
+
+    const result = await handler({ detail: { TranscriptionJobName: jobName } });
+
+    expect(result).toEqual("Transcription deleted");
+    expect(s3ClientMock).toHaveReceivedCommandWith(DeleteObjectCommand, {
+      Bucket: bucket,
+      Key: inputKey,
+    });
+    expect(await getResource(identityId, jobId)).not.toHaveProperty(
+      "translationJob",
+    );
+    expect(await getUsageRecord(identityId, jobId)).toEqual(
+      expect.objectContaining({ translationCharacters: 24 }),
     );
   });
 });

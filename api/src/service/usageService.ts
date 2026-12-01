@@ -5,6 +5,7 @@ import {
   usagePartitionKey,
   usageSortKey,
 } from "model";
+import { addToUsageRecord } from "../repository/usageRepository";
 
 const TERMINAL_STATUSES = ["COMPLETED", "FAILED"];
 
@@ -29,6 +30,19 @@ const splitLanguages = (value?: string): string[] | undefined => {
 const resolvedLanguage = (record: Transcription): string | undefined =>
   record.identifiedLanguage ??
   record.transcriptionResponse?.TranscriptionJob?.LanguageCode;
+
+type MeteredRecord = Pick<
+  Transcription,
+  "audioSeconds" | "summaryUsage" | "translationCharacters"
+>;
+
+/** The units AWS bills for, which a job's handlers measure. */
+const meteredUsage = (record: MeteredRecord) => ({
+  audioSeconds: record.audioSeconds,
+  summaryInputTokens: record.summaryUsage?.inputTokens,
+  summaryOutputTokens: record.summaryUsage?.outputTokens,
+  translationCharacters: record.translationCharacters,
+});
 
 export const toUsageRecord = (record: Transcription): UsageRecord => {
   const metadata = record.metadata ?? ({} as Transcription["metadata"]);
@@ -57,10 +71,7 @@ export const toUsageRecord = (record: Transcription): UsageRecord => {
     translationRequested: !!metadata.targetlanguage,
 
     bytesUploaded: record.uploadEvent?.object?.size,
-    audioSeconds: record.audioSeconds,
-    summaryInputTokens: record.summaryUsage?.inputTokens,
-    summaryOutputTokens: record.summaryUsage?.outputTokens,
-    translationCharacters: record.translationCharacters,
+    ...meteredUsage(record),
 
     status,
     failureReason: record.jobStatusUpdated?.detail.FailureReason,
@@ -73,5 +84,34 @@ export const toUsageRecord = (record: Transcription): UsageRecord => {
     ...(status && TERMINAL_STATUSES.includes(status)
       ? { completedAt: timestamp }
       : {}),
+    deletedAt: record.deletedAt,
   };
+};
+
+/**
+ * Records what a handler measured after the user deleted the job, when the
+ * job's record refused it. AWS bills the work all the same. A job with no
+ * usage record stays unrecorded. A failure is logged rather than thrown, so
+ * the handler still removes what it wrote.
+ */
+export const recordUsageOfDeletedJob = async (
+  identityId: string,
+  jobId: string,
+  usage: MeteredRecord & Pick<Transcription, "identifiedLanguage">,
+) => {
+  try {
+    const recorded = await addToUsageRecord(
+      usagePartitionKey(identityId),
+      usageSortKey(jobId),
+      {
+        ...meteredUsage(usage),
+        resolvedLanguage: usage.identifiedLanguage,
+      },
+    );
+    if (!recorded) {
+      console.log(`Recorded no usage for ${jobId}, which has no usage record`);
+    }
+  } catch (error) {
+    console.error(`Failed to record the usage of deleted job ${jobId}`, error);
+  }
 };

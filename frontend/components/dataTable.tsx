@@ -19,6 +19,7 @@ import {
   getPaginationRowModel,
   getSortedRowModel,
   type HeaderContext,
+  type PaginationState,
   type SortingState,
   useReactTable,
 } from "@tanstack/react-table";
@@ -54,31 +55,57 @@ export interface DataTableProps {
   globalFilter?: string;
   paginate?: boolean;
   initialState?: InitialTableState;
+  /** Keeps each row's components with its data when rows are removed. */
+  getRowId?: (row: any, index: number) => string;
 }
 
 export const DataTable = (props: DataTableProps) => {
-  const { columns, data, paginate = true, initialState, globalFilter } = props;
+  const {
+    columns,
+    data,
+    paginate = true,
+    initialState,
+    globalFilter,
+    getRowId,
+  } = props;
 
   const [sorting, setSorting] = useState<SortingState>(
     initialState?.sorting || [],
   );
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 10,
+    ...initialState?.pagination,
+  });
 
+  // The table keeps the first pagination row model it builds, so turning
+  // pagination off is done with manualPagination, which shows every row.
   const table = useReactTable({
     data,
     columns,
     state: {
       sorting,
       globalFilter,
+      pagination,
     },
     onSortingChange: setSorting,
+    onPaginationChange: setPagination,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: paginate ? getPaginationRowModel() : undefined,
+    getPaginationRowModel: getPaginationRowModel(),
+    manualPagination: !paginate,
+    getRowId,
     initialState,
     autoResetPageIndex: false,
     debugTable: false,
   });
+
+  // Removing rows, or filtering them, can leave the page past the last one.
+  const lastPageIndex = Math.max(table.getPageCount() - 1, 0);
+  if (pagination.pageIndex > lastPageIndex) {
+    setPagination({ ...pagination, pageIndex: lastPageIndex });
+  }
 
   const paginateButtonsProps: ButtonProps = {
     colorPalette: "blue",

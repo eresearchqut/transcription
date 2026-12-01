@@ -75,39 +75,72 @@ export const createResource = (
       throw error;
     });
 
-export const updateResources = (
-  pk: string,
-  sk: string,
-  attributes: Record<string, string | number | boolean | object | undefined>,
-) => {
+type Attributes = Record<
+  string,
+  string | number | boolean | object | undefined
+>;
+
+const assignments = (attributes: Attributes) => {
   const entries = Object.entries(attributes).filter(
     ([, value]) => value !== undefined,
   );
-  const assignments = entries.map((_, index) => `#n${index} = :v${index}`);
-  return dynamoDBClient.send(
-    new UpdateItemCommand({
-      TableName: tableName,
-      Key: marshall({ pk, sk }),
-      ReturnValues: "UPDATED_NEW",
-      UpdateExpression: `set ${[...assignments, "#date = :date", "#ttl = :ttl"].join(", ")}`,
-      ExpressionAttributeNames: {
-        ...Object.fromEntries(
-          entries.map(([name], index) => [`#n${index}`, name]),
-        ),
-        "#date": "date",
-        "#ttl": "ttl",
-      },
-      ExpressionAttributeValues: marshall(
-        {
-          ...Object.fromEntries(
-            entries.map(([, value], index) => [`:v${index}`, value]),
-          ),
-          ":date": new Date().toISOString(),
-          ":ttl": Math.floor(Date.now() / 1000) + TTL_DELTA,
+  return {
+    expressions: entries.map((_, index) => `#n${index} = :v${index}`),
+    names: Object.fromEntries(
+      entries.map(([name], index) => [`#n${index}`, name]),
+    ),
+    values: Object.fromEntries(
+      entries.map(([, value], index) => [`:v${index}`, value]),
+    ),
+  };
+};
+
+const unlessConditionFailed = (update: Promise<unknown>) =>
+  update
+    .then(() => true)
+    .catch((error) => {
+      if (error instanceof ConditionalCheckFailedException) {
+        return false;
+      }
+      throw error;
+    });
+
+/**
+ * Resolves false, without writing, when the item doesn't exist or is being
+ * deleted, so a handler finishing after the user deleted the job can't
+ * recreate or add to its record.
+ */
+export const updateResources = (
+  pk: string,
+  sk: string,
+  attributes: Attributes,
+) => {
+  const { expressions, names, values } = assignments(attributes);
+  return unlessConditionFailed(
+    dynamoDBClient.send(
+      new UpdateItemCommand({
+        TableName: tableName,
+        Key: marshall({ pk, sk }),
+        ReturnValues: "UPDATED_NEW",
+        UpdateExpression: `set ${[...expressions, "#date = :date", "#ttl = :ttl"].join(", ")}`,
+        ConditionExpression:
+          "attribute_exists(pk) AND attribute_not_exists(#deletedAt)",
+        ExpressionAttributeNames: {
+          ...names,
+          "#date": "date",
+          "#ttl": "ttl",
+          "#deletedAt": "deletedAt",
         },
-        { removeUndefinedValues: true },
-      ),
-    }),
+        ExpressionAttributeValues: marshall(
+          {
+            ...values,
+            ":date": new Date().toISOString(),
+            ":ttl": Math.floor(Date.now() / 1000) + TTL_DELTA,
+          },
+          { removeUndefinedValues: true },
+        ),
+      }),
+    ),
   );
 };
 
@@ -117,6 +150,37 @@ export const updateResource = (
   attributeName: string,
   attributeValue: string | object,
 ) => updateResources(pk, sk, { [attributeName]: attributeValue });
+
+/**
+ * Marks the item as being deleted, keeping the time it was first marked, and
+ * sets any attributes given. Resolves false, without writing, when the item
+ * doesn't exist.
+ */
+export const markResourceDeleted = (
+  pk: string,
+  sk: string,
+  attributes: Attributes = {},
+) => {
+  const { expressions, names, values } = assignments(attributes);
+  return unlessConditionFailed(
+    dynamoDBClient.send(
+      new UpdateItemCommand({
+        TableName: tableName,
+        Key: marshall({ pk, sk }),
+        UpdateExpression: `set ${[
+          "#deletedAt = if_not_exists(#deletedAt, :deletedAt)",
+          ...expressions,
+        ].join(", ")}`,
+        ConditionExpression: "attribute_exists(pk)",
+        ExpressionAttributeNames: { ...names, "#deletedAt": "deletedAt" },
+        ExpressionAttributeValues: marshall(
+          { ...values, ":deletedAt": new Date().toISOString() },
+          { removeUndefinedValues: true },
+        ),
+      }),
+    ),
+  );
+};
 
 export const deleteResource = (pk: string, sk: string) =>
   dynamoDBClient.send(

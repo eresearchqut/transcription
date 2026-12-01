@@ -314,8 +314,15 @@ export const handler = async (event: S3Event) => {
         continue;
       }
       try {
-        await jobStarted(identityId, jobId, transcriptionResponse);
-        uploadsCount++;
+        if (await jobStarted(identityId, jobId, transcriptionResponse)) {
+          uploadsCount++;
+        } else {
+          // The API won't delete a job that has no status yet, so only a
+          // repeated upload event racing a deletion gets here.
+          console.error(
+            `Started the transcription of ${jobId}, whose record has been deleted`,
+          );
+        }
       } catch (error) {
         // The retry finds the job by name and records it.
         console.error("Failed to save job details", error);

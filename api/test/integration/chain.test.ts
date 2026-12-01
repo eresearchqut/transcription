@@ -508,19 +508,20 @@ describe("usage audit log", () => {
       expect(usage.completedAt).toBeDefined();
       expect(JSON.stringify(usage)).not.toContain("integration.mp3");
 
-      // TTL expiry and a delete both reach the stream as a REMOVE.
+      // A removal that isn't TTL's is recorded as the user's deletion.
       await ddb.send(
         new DeleteItemCommand({
           TableName: tableName,
           Key: { pk: { S: identityId }, sk: { S: jobId } },
         }),
       );
-      const expired = await waitForUsage(
+      const deleted = await waitForUsage(
         jobId,
-        (u) => Boolean(u.expiredAt),
+        (u) => Boolean(u.deletedAt),
         "the usage record to note the deletion",
       );
-      expect(expired).toMatchObject({
+      expect(deleted).not.toHaveProperty("expiredAt");
+      expect(deleted).toMatchObject({
         status: "COMPLETED",
         audioSeconds: usage.audioSeconds,
         startedAt: usage.startedAt,

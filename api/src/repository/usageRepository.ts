@@ -1,4 +1,5 @@
 import {
+  ConditionalCheckFailedException,
   GetItemCommand,
   PutItemCommand,
   UpdateItemCommand,
@@ -20,6 +21,7 @@ const WRITE_ONCE_ATTRIBUTES = new Set([
   "startedAt",
   "usageMonth",
   "completedAt",
+  "deletedAt",
 ]);
 
 /**
@@ -75,6 +77,48 @@ export const putUsageRecord = async (record: UsageRecord) => {
       ),
     }),
   );
+};
+
+/**
+ * Adds usage to a job's existing usage record. Resolves false, without
+ * writing, when the job has none, as when it was uploaded while the log was
+ * off.
+ */
+export const addToUsageRecord = async (
+  pk: string,
+  sk: string,
+  usage: Partial<Omit<UsageRecord, "pk" | "sk">>,
+) => {
+  const entries = Object.entries(usage).filter(
+    ([, value]) => value !== undefined,
+  );
+  if (entries.length === 0) {
+    return true;
+  }
+  try {
+    await dynamoDBClient.send(
+      new UpdateItemCommand({
+        TableName: usageTableName,
+        Key: marshall({ pk, sk }),
+        UpdateExpression: `set ${entries.map((_, index) => `#n${index} = :v${index}`).join(", ")}`,
+        ConditionExpression: "attribute_exists(pk)",
+        ExpressionAttributeNames: Object.fromEntries(
+          entries.map(([name], index) => [`#n${index}`, name]),
+        ),
+        ExpressionAttributeValues: marshall(
+          Object.fromEntries(
+            entries.map(([, value], index) => [`:v${index}`, value]),
+          ),
+        ),
+      }),
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof ConditionalCheckFailedException) {
+      return false;
+    }
+    throw error;
+  }
 };
 
 export const markUsageRecordExpired = (

@@ -14,6 +14,9 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
     console.error({ identityId, jobId });
     return;
   }
-  await jobStatusUpdated(identityId, jobId, event);
+  if (!(await jobStatusUpdated(identityId, jobId, event))) {
+    console.log(`Ignored the status of ${jobId}, which has been deleted`);
+    return "Transcription job deleted";
+  }
   return "Transcription job status updated";
 };

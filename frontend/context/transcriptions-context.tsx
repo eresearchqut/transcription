@@ -17,7 +17,9 @@ export interface TranscriptionsContextState {
   transcriptions: Transcription[];
 }
 
-export type TranscriptionsContextOperations = NonNullable<unknown>;
+export interface TranscriptionsContextOperations {
+  removeTranscription: (jobId: string) => void;
+}
 
 export const TranscriptionsContext: Context<
   TranscriptionsContextState & TranscriptionsContextOperations
@@ -54,10 +56,17 @@ export const TranscriptionsContextProvider: FunctionComponent<
       });
   }, []);
 
+  const removeTranscription = (jobId: string) =>
+    setState((current) => ({
+      ...current,
+      transcriptions: current.transcriptions.filter(({ sk }) => sk !== jobId),
+    }));
+
   return (
     <TranscriptionsContext.Provider
       value={{
         ...state,
+        removeTranscription,
       }}
     >
       {children}
