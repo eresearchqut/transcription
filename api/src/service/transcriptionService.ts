@@ -1,12 +1,18 @@
-import type { StartTranscriptionJobResponse } from "@aws-sdk/client-transcribe";
+import type {
+  StartTranscriptionJobResponse,
+  TranscriptionJob,
+} from "@aws-sdk/client-transcribe";
 
 import {
   createResource,
+  deleteResource,
   getResource,
   getResources,
+  markResourceDeleted,
   updateResource,
   updateResources,
 } from "../repository/repository";
+import { recordUsageOfDeletedJob } from "./usageService";
 
 export const normaliseJobId = (jobId: string): string =>
   jobId.split("redacted-").at(-1) ?? jobId;
@@ -41,6 +47,7 @@ export const jobAccepted = (
 /**
  * Adds Transcribe's answer to an accepted job. The handler for the job's
  * status can write first, so this adds to the record and keeps what it wrote.
+ * Resolves false when the job has been deleted.
  */
 export const jobStarted = (
   identityId: string,
@@ -83,6 +90,23 @@ export const jobRejected = (
     startedAt: new Date().toISOString(),
   });
 
+const withUsageOfDeletedJob = async (
+  identityId: string,
+  jobId: string,
+  usage: Parameters<typeof recordUsageOfDeletedJob>[2],
+  update: Promise<boolean>,
+) => {
+  if (await update) {
+    return true;
+  }
+  await recordUsageOfDeletedJob(identityId, normaliseJobId(jobId), usage);
+  return false;
+};
+
+// The updates below resolve false, without writing, when the job has been
+// deleted, or is being deleted, so the handler can remove what it wrote. The
+// usage they carry goes straight to the job's usage record instead.
+
 export const jobStatusUpdated = (
   identityId: string,
   jobId: string,
@@ -102,11 +126,16 @@ export const downloadKey = (
   audioSeconds?: number,
   identifiedLanguage?: string,
 ) =>
-  updateResources(identityId, normaliseJobId(jobId), {
-    downloadKey,
-    audioSeconds,
-    identifiedLanguage,
-  });
+  withUsageOfDeletedJob(
+    identityId,
+    jobId,
+    { audioSeconds, identifiedLanguage },
+    updateResources(identityId, normaliseJobId(jobId), {
+      downloadKey,
+      audioSeconds,
+      identifiedLanguage,
+    }),
+  );
 
 export const summaryKey = (
   identityId: string,
@@ -114,10 +143,15 @@ export const summaryKey = (
   summaryKey: string,
   summaryUsage?: { inputTokens?: number; outputTokens?: number },
 ) =>
-  updateResources(identityId, normaliseJobId(jobId), {
-    summaryKey,
-    summaryUsage,
-  });
+  withUsageOfDeletedJob(
+    identityId,
+    jobId,
+    { summaryUsage },
+    updateResources(identityId, normaliseJobId(jobId), {
+      summaryKey,
+      summaryUsage,
+    }),
+  );
 
 export const translationKey = (
   identityId: string,
@@ -137,10 +171,48 @@ export const translationJob = (
   translationJob: { jobId: string; status: string; message?: string },
   translationCharacters?: number,
 ) =>
-  updateResources(identityId, normaliseJobId(jobId), {
-    translationJob,
-    translationCharacters,
-  });
+  withUsageOfDeletedJob(
+    identityId,
+    jobId,
+    { translationCharacters },
+    updateResources(identityId, normaliseJobId(jobId), {
+      translationJob,
+      translationCharacters,
+    }),
+  );
+
+/**
+ * Marks the job deleted, so its handlers stop adding to it. A status read from
+ * Transcribe, given when the record hasn't caught up with it, is recorded too,
+ * so the usage record ends with it. Resolves false when the job has no record.
+ */
+export const jobDeletionStarted = (
+  identityId: string,
+  jobId: string,
+  transcriptionJob?: TranscriptionJob,
+) =>
+  markResourceDeleted(
+    identityId,
+    jobId,
+    transcriptionJob
+      ? {
+          jobStatusUpdated: {
+            detail: JSON.parse(
+              JSON.stringify({
+                TranscriptionJobName: transcriptionJob.TranscriptionJobName,
+                TranscriptionJobStatus: transcriptionJob.TranscriptionJobStatus,
+                FailureReason: transcriptionJob.FailureReason,
+              }),
+            ),
+          },
+          // The usage record takes the job's completion time from this.
+          date: (transcriptionJob.CompletionTime ?? new Date()).toISOString(),
+        }
+      : {},
+  );
+
+export const jobDeleted = (identityId: string, jobId: string) =>
+  deleteResource(identityId, jobId);
 
 export const getTranscriptions = (identityId: string) =>
   getResources(identityId);

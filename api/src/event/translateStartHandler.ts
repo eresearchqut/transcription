@@ -17,13 +17,14 @@ import {
   toTranslateSourceCode,
 } from "model";
 
-import s3Client from "../client/s3Client";
+import s3Client, { deletePrefixes } from "../client/s3Client";
 import {
   getTranscription,
   normaliseJobId,
   translationJob as updateTranslationJob,
   translationKey as updateTranslationKey,
 } from "../service/transcriptionService";
+import { translationPrefixes } from "../util/jobObjects";
 import {
   segmentTexts,
   type TranscriptDocument,
@@ -43,6 +44,16 @@ if (process.env.NODE_ENV !== "test") {
   xray.captureAWSv3Client(transcribeClient);
   xray.captureAWSv3Client(translateClient);
 }
+
+/** Removes what this handler wrote for a job the user has deleted. */
+const removeTranslation = async (identityId: string, jobId: string) => {
+  await deletePrefixes(
+    transcribeBucket,
+    translationPrefixes(identityId, jobId),
+  );
+  console.log(`Removed the translation of ${jobId}, which has been deleted`);
+  return "Transcription deleted";
+};
 
 export const handler = async (event: { detail?: TranscriptionJob }) => {
   const transcriptionJobName = event?.detail?.TranscriptionJobName?.replace(
@@ -67,6 +78,9 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
   if (!record) {
     console.error("No transcription record", { identityId, jobId });
     return "No transcription record";
+  }
+  if (record.deletedAt) {
+    return "Transcription deleted";
   }
   if (!enableTranslation(record)) {
     return "No translation requested";
@@ -95,11 +109,15 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
       transcribeLanguage,
       transcriptionJobName,
     });
-    await updateTranslationJob(identityId, jobId, {
-      jobId: "",
-      status: "FAILED",
-      message: `Amazon Translate does not support source language ${transcribeLanguage}`,
-    });
+    if (
+      !(await updateTranslationJob(identityId, jobId, {
+        jobId: "",
+        status: "FAILED",
+        message: `Amazon Translate does not support source language ${transcribeLanguage}`,
+      }))
+    ) {
+      return "Transcription deleted";
+    }
     return `Unsupported Translate source language: ${transcribeLanguage}`;
   }
   const isRedacted = job?.ContentRedaction != null;
@@ -127,16 +145,20 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
         ContentType: "application/json",
       }),
     );
-    await updateTranslationKey(identityId, jobId, translationOutputKey);
-    await updateTranslationJob(
-      identityId,
-      jobId,
-      {
-        jobId: "",
-        status: "COMPLETED",
-      },
-      0,
-    );
+    if (
+      !(await updateTranslationKey(identityId, jobId, translationOutputKey)) ||
+      !(await updateTranslationJob(
+        identityId,
+        jobId,
+        {
+          jobId: "",
+          status: "COMPLETED",
+        },
+        0,
+      ))
+    ) {
+      return removeTranslation(identityId, jobId);
+    }
     return "Source language matches target; copied original transcript";
   }
 
@@ -182,26 +204,36 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
       sourceLanguage,
       targetLanguage,
     });
-    await updateTranslationJob(identityId, jobId, {
-      jobId: "",
-      status: "FAILED",
-      message:
-        error instanceof Error
-          ? error.message
-          : "Failed to start translation job",
-    });
+    if (
+      !(await updateTranslationJob(identityId, jobId, {
+        jobId: "",
+        status: "FAILED",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Failed to start translation job",
+      }))
+    ) {
+      return removeTranslation(identityId, jobId);
+    }
     return "Failed to start translation job";
   }
 
-  await updateTranslationJob(
-    identityId,
-    jobId,
-    {
-      jobId: startResponse.JobId ?? "",
-      status: startResponse.JobStatus ?? "SUBMITTED",
-    },
-    translationCharacterCount(transcript),
-  );
+  // A job started for a deleted transcription still runs, and the handler for
+  // its completion removes its output.
+  if (
+    !(await updateTranslationJob(
+      identityId,
+      jobId,
+      {
+        jobId: startResponse.JobId ?? "",
+        status: startResponse.JobStatus ?? "SUBMITTED",
+      },
+      translationCharacterCount(transcript),
+    ))
+  ) {
+    return removeTranslation(identityId, jobId);
+  }
 
   return `Started translation job ${startResponse.JobId} (${sourceLanguage} -> ${targetLanguage})`;
 };

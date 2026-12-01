@@ -195,7 +195,7 @@ describe("ApiStack", () => {
       });
     });
 
-    it("lets the api write usage profiles and the upload handler read them", () => {
+    it("lets the api write usage profiles, the upload handler read them, and the measuring handlers add to usage records", () => {
       const synthesised = template();
       const usageTable = Object.keys(
         synthesised.findResources("AWS::DynamoDB::Table"),
@@ -229,6 +229,14 @@ describe("ApiStack", () => {
         "Starts transcription jobs when triggered by S3 events",
       );
       expect(uploadActions).toEqual(["dynamodb:GetItem"]);
+      // For a job the user deleted while they measured it.
+      for (const description of [
+        "Copies transcription job output to the user's readable folder",
+        "Generates a summary of the transcription output",
+        "Starts an Amazon Translate batch job for completed transcriptions",
+      ]) {
+        expect(usageTableActions(description)).toEqual(["dynamodb:UpdateItem"]);
+      }
     });
 
     it("leaves the x-ray daemon address at the lambda default", () => {
@@ -285,6 +293,63 @@ describe("ApiStack", () => {
                 "arn:aws:bedrock:ap-southeast-2::foundation-model/anthropic.claude-haiku-5-5",
                 "arn:aws:bedrock:ap-southeast-4::foundation-model/anthropic.claude-haiku-5-5",
               ],
+            }),
+          ]),
+        },
+      });
+    });
+
+    it("lets the api delete a job's objects and its transcribe job", () => {
+      const stack = template();
+      const role = new Capture();
+      const objects = (pattern: string) => ({
+        "Fn::Join": [
+          "",
+          [{ "Fn::GetAtt": ["TranscriptionBucket", "Arn"] }, pattern],
+        ],
+      });
+      stack.hasResourceProperties("AWS::Lambda::Function", {
+        Description: "Serve the HTTP API",
+        Role: { "Fn::GetAtt": role },
+      });
+      stack.hasResourceProperties("AWS::IAM::Policy", {
+        Roles: [{ Ref: role.asArray()[0] }],
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Action: [
+                "transcribe:GetTranscriptionJob",
+                "transcribe:DeleteTranscriptionJob",
+              ],
+              Effect: "Allow",
+              Resource: `arn:aws:transcribe:${env.region}:${env.account}:transcription-job/*`,
+            }),
+            Match.objectLike({
+              Action: "s3:DeleteObject",
+              Effect: "Allow",
+              Resource: [
+                objects("/users/*/*.upload"),
+                objects("/users/*/*.json"),
+                objects("/users/*/summary/*"),
+                objects("/users/*/translations/*"),
+                objects("/transcription/*"),
+                objects("/translations/input/*"),
+                objects("/translations/output/*"),
+              ],
+            }),
+            Match.objectLike({
+              Action: "s3:ListBucket",
+              Effect: "Allow",
+              Resource: { "Fn::GetAtt": ["TranscriptionBucket", "Arn"] },
+              Condition: {
+                StringLike: {
+                  "s3:prefix": [
+                    "users/*/translations/*",
+                    "translations/input/*",
+                    "translations/output/*",
+                  ],
+                },
+              },
             }),
           ]),
         },

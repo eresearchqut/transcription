@@ -4,6 +4,7 @@ import {
 } from "@aws-sdk/client-bedrock-runtime";
 import { PutItemCommand } from "@aws-sdk/client-dynamodb";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -19,7 +20,11 @@ import type { Transcription } from "model";
 
 import { handler } from "../../src/event/summariseTranscriptionHandler";
 import dynamoDBClient from "../../src/repository/dynamoDBClient";
-import { getResource } from "../../src/repository/repository";
+import {
+  getResource,
+  markResourceDeleted,
+} from "../../src/repository/repository";
+import { getUsageRecord, logUsage } from "../helpers/usage";
 
 const tableName = process.env.TABLE_NAME || "transcription";
 
@@ -227,5 +232,88 @@ describe("summariseTranscriptionHandler", () => {
       "0d6f1a3e-7c4b-4e5a-9f2d-8b1c3a5e7f90",
     )) as Transcription;
     expect(transcription.summaryKey).toBeUndefined();
+  });
+
+  describe("for a deleted job", () => {
+    const identityId = "76c65a59-1c57-489b-be96-020ceaa9675a";
+    const jobId = "5b3e2f4a-8c1d-4f6e-a7b9-2d4c6e8f0a1b";
+    const summaryKey = `users/${identityId}/summary/${jobId}`;
+    const transcriptCopied = {
+      Records: [
+        {
+          s3: {
+            bucket: { name: "local-transcriptions" },
+            object: { key: `users/${identityId}/${jobId}.json` },
+          },
+        },
+      ],
+    } as S3Event;
+
+    beforeEach(async () => {
+      await dynamoDBClient.send(
+        new PutItemCommand({
+          TableName: tableName,
+          Item: marshall({
+            pk: identityId,
+            sk: jobId,
+            metadata: { generatesummary: "true" },
+          }),
+        }),
+      );
+      s3ClientMock.on(GetObjectCommand).resolves({
+        Body: sdkStreamMixin(
+          Readable.from(
+            JSON.stringify({
+              results: { transcripts: [{ transcript: "dummy transcript" }] },
+            }),
+          ),
+        ),
+      });
+    });
+
+    test("does not summarise a job that has been deleted", async () => {
+      await markResourceDeleted(identityId, jobId);
+
+      expect(await handler(transcriptCopied)).toEqual(
+        "Processed 1 uploads, generated 0 summaries.",
+      );
+
+      expect(bedrockClientMock).not.toHaveReceivedCommand(InvokeModelCommand);
+      expect(s3ClientMock).not.toHaveReceivedCommand(PutObjectCommand);
+    });
+
+    test("removes the summary when the job is deleted while it is generated, and records its tokens", async () => {
+      await logUsage(identityId, jobId);
+      bedrockClientMock.on(InvokeModelCommand).callsFake(async () => {
+        await markResourceDeleted(identityId, jobId);
+        return {
+          body: new Uint8ArrayBlobAdapter(
+            Buffer.from(
+              JSON.stringify({
+                content: textContent,
+                stop_reason: "end_turn",
+                usage: { input_tokens: 900, output_tokens: 120 },
+              }),
+            ),
+          ),
+        };
+      });
+
+      await handler(transcriptCopied);
+
+      expect(s3ClientMock).toHaveReceivedCommandWith(DeleteObjectCommand, {
+        Bucket: "local-transcriptions",
+        Key: summaryKey,
+      });
+      expect(await getResource(identityId, jobId)).not.toHaveProperty(
+        "summaryKey",
+      );
+      expect(await getUsageRecord(identityId, jobId)).toEqual(
+        expect.objectContaining({
+          summaryInputTokens: 900,
+          summaryOutputTokens: 120,
+        }),
+      );
+    });
   });
 });

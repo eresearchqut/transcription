@@ -10,6 +10,7 @@ import {
   Input,
   Link,
   Text,
+  VisuallyHidden,
   VStack,
 } from "@chakra-ui/react";
 import type { ColumnDef, SortingState } from "@tanstack/react-table";
@@ -17,8 +18,9 @@ import type { OpenChangeDetails } from "@zag-js/dialog";
 import { add, set } from "date-fns";
 import { TRANSCRIBE_QUOTAS, type Transcription } from "model";
 import NextLink from "next/link";
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import DataTable from "@/components/dataTable";
+import { DeleteTranscription } from "@/components/deleteTranscription";
 import { ExternalLink } from "@/components/externalLink";
 import { MappedIcon } from "@/components/mappedIcon";
 import { MediaPlayerDrawer } from "@/components/mediaPlayerDrawer";
@@ -45,9 +47,8 @@ import { decodeFilename } from "../utils/filename";
 
 const Transcriptions: NextPageWithLayout = () => {
   const [open, setOpen] = useState(false);
-  const { transcriptions, transcriptionsLoading } = useContext(
-    TranscriptionsContext,
-  );
+  const { transcriptions, transcriptionsLoading, removeTranscription } =
+    useContext(TranscriptionsContext);
   const [play, setPlay] = useState<
     Pick<
       MediaPlayerDrawerProps,
@@ -75,6 +76,16 @@ const Transcriptions: NextPageWithLayout = () => {
   };
 
   const [filter, setFilter] = useState<string>("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const onDeleted = (jobId: string, filename: string) => {
+    removeTranscription(jobId);
+    setAnnouncement(`Deleted ${filename}`);
+  };
+  // The search box goes when the last transcription does.
+  const deletedFocusEl = () =>
+    transcriptions.length > 1 ? searchRef.current : pageRef.current;
   const searchInputPlaceholder = "Search transcriptions";
 
   const formatDate = (isoDateString: string) => {
@@ -232,22 +243,28 @@ const Transcriptions: NextPageWithLayout = () => {
       cell: (props) => {
         const transcription = props.row.original;
 
-        if (transcription.jobStatusUpdated?.detail.FailureReason) {
-          return (
-            <AlertRoot status="error" size={"md"}>
-              <AlertIndicator />
-              <AlertTitle>
-                {transcription.jobStatusUpdated?.detail.FailureReason}
-              </AlertTitle>
-            </AlertRoot>
-          );
-        }
-
         return (
-          <TranscriptionDownloadOptions
-            initialTranscription={transcription}
-            handlePlayClick={handlePlayClick}
-          />
+          <HStack gap={2} align={"flex-start"}>
+            {transcription.jobStatusUpdated?.detail.FailureReason ? (
+              <AlertRoot status="error" size={"md"}>
+                <AlertIndicator />
+                <AlertTitle>
+                  {transcription.jobStatusUpdated?.detail.FailureReason}
+                </AlertTitle>
+              </AlertRoot>
+            ) : (
+              <TranscriptionDownloadOptions
+                initialTranscription={transcription}
+                handlePlayClick={handlePlayClick}
+              />
+            )}
+            <DeleteTranscription
+              jobId={transcription.sk}
+              initialTranscription={transcription}
+              onDeleted={onDeleted}
+              finalFocusEl={deletedFocusEl}
+            />
+          </HStack>
         );
       },
     },
@@ -262,11 +279,12 @@ const Transcriptions: NextPageWithLayout = () => {
     columns,
     paginate: transcriptions.length > 10,
     initialState: initialSortState,
+    getRowId: (transcription: Transcription) => transcription.sk,
   };
 
   return (
     <>
-      <VStack gap={4} align="stretch">
+      <VStack ref={pageRef} tabIndex={-1} gap={4} align="stretch">
         {transcriptionsLoading && (
           <ProgressRoot value={null} colorPalette={"blue"}>
             <ProgressBar />
@@ -291,6 +309,7 @@ const Transcriptions: NextPageWithLayout = () => {
             <>
               <InputGroup startElement={<MappedIcon icon={"search"} />}>
                 <Input
+                  ref={searchRef}
                   value={filter}
                   placeholder={searchInputPlaceholder}
                   onChange={(e) => setFilter(() => e.target.value)}
@@ -306,6 +325,7 @@ const Transcriptions: NextPageWithLayout = () => {
             </>
           )}
       </VStack>
+      <VisuallyHidden role={"status"}>{announcement}</VisuallyHidden>
 
       <MediaPlayerDrawer
         mediaUrl={play?.mediaUrl}

@@ -47,7 +47,10 @@ export interface UsageRecord {
   startedAt: string;
   updatedAt: string;
   completedAt?: string;
+  /** When DynamoDB removed the job's record after it expired. */
   expiredAt?: string;
+  /** When the user deleted the job, which the usage record outlives. */
+  deletedAt?: string;
 }
 
 export const USAGE_PK_PREFIX = "USER#";

@@ -113,3 +113,24 @@ export const putter = (props: FetcherProps) =>
       }
     });
   });
+
+/**
+ * Resolves once the resource is gone, including when it already was. Unlike
+ * `getter`, rejects when there is no token, so the caller doesn't take the
+ * skipped request for a deletion.
+ */
+export const deleter = (props: FetcherProps) =>
+  getHeaders().then((headers) => {
+    if (headers === undefined) {
+      throw new Error("Auth token unavailable");
+    }
+    return fetch(buildApiEndpoint(props), {
+      ...props.init,
+      method: "DELETE",
+      headers,
+    }).then((response) =>
+      response.ok || response.status === 404
+        ? undefined
+        : rejectApiError(response),
+    );
+  });

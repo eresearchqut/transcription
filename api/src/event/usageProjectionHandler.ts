@@ -38,9 +38,17 @@ export const handler = async (
   return { batchItemFailures: [] };
 };
 
+/**
+ * DynamoDB removes an expired item itself. Any other removal is the API
+ * deleting the job for its user.
+ */
+const isTtlRemoval = ({ userIdentity }: DynamoDBRecord) =>
+  userIdentity?.type === "Service" &&
+  userIdentity.principalId === "dynamodb.amazonaws.com";
+
 const project = async (record: DynamoDBRecord) => {
-  const expired = record.eventName === "REMOVE";
-  const image = expired ? record.dynamodb?.OldImage : record.dynamodb?.NewImage;
+  const removed = record.eventName === "REMOVE";
+  const image = removed ? record.dynamodb?.OldImage : record.dynamodb?.NewImage;
   if (!image) {
     return;
   }
@@ -61,17 +69,19 @@ const project = async (record: DynamoDBRecord) => {
     return;
   }
 
+  const recordedAt = new Date(
+    (record.dynamodb?.ApproximateCreationDateTime ?? Date.now() / 1000) * 1000,
+  ).toISOString();
+  const expired = removed && isTtlRemoval(record);
   const usageRecord = toUsageRecord(transcription);
+  // The API marks the job deleted before removing it, so the image has the
+  // time unless something else removed it.
+  if (removed && !expired) {
+    usageRecord.deletedAt ??= recordedAt;
+  }
   await putUsageRecord(usageRecord);
 
   if (expired) {
-    await markUsageRecordExpired(
-      usageRecord.pk,
-      usageRecord.sk,
-      new Date(
-        (record.dynamodb?.ApproximateCreationDateTime ?? Date.now() / 1000) *
-          1000,
-      ).toISOString(),
-    );
+    await markUsageRecordExpired(usageRecord.pk, usageRecord.sk, recordedAt);
   }
 };

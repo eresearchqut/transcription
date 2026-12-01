@@ -7,13 +7,14 @@ import {
 import xray from "aws-xray-sdk";
 import type { Transcription } from "model";
 
-import s3Client from "../client/s3Client";
+import s3Client, { deletePrefixes } from "../client/s3Client";
 import {
   getTranscription,
   normaliseJobId,
   translationJob as updateTranslationJob,
   translationKey as updateTranslationKey,
 } from "../service/transcriptionService";
+import { translationPrefixes } from "../util/jobObjects";
 import {
   assembleTranslatedDocument,
   type TranscriptDocument,
@@ -38,6 +39,16 @@ const parseS3Uri = (uri: string): { bucket: string; key: string } => {
     bucket: withoutScheme.slice(0, slash),
     key: withoutScheme.slice(slash + 1),
   };
+};
+
+/** Removes what the translation wrote for a job the user has deleted. */
+const removeTranslation = async (identityId: string, jobId: string) => {
+  await deletePrefixes(
+    transcribeBucket,
+    translationPrefixes(identityId, jobId),
+  );
+  console.log(`Removed the translation of ${jobId}, which has been deleted`);
+  return "Transcription deleted";
 };
 
 export const handler = async (event: {
@@ -66,20 +77,23 @@ export const handler = async (event: {
   const status = job.JobStatus ?? event.detail?.jobStatus ?? "FAILED";
 
   if (status !== "COMPLETED") {
-    await updateTranslationJob(identityId, jobId, {
-      jobId: translateJobId,
-      status,
-      message: job.Message ?? "Translation job did not complete successfully",
-    });
+    if (
+      !(await updateTranslationJob(identityId, jobId, {
+        jobId: translateJobId,
+        status,
+        message: job.Message ?? "Translation job did not complete successfully",
+      }))
+    ) {
+      return removeTranslation(identityId, jobId);
+    }
     return `Translation job ${translateJobId} ${status}`;
   }
 
   const record = (await getTranscription(identityId, jobId)) as
     | Transcription
     | undefined;
-  if (!record) {
-    console.error("No transcription record", { identityId, jobId });
-    return "No transcription record";
+  if (!record || record.deletedAt) {
+    return removeTranslation(identityId, jobId);
   }
   const targetLanguage =
     job.TargetLanguageCodes?.[0] ?? record.metadata.targetlanguage!;
@@ -97,11 +111,15 @@ export const handler = async (event: {
     .send(new GetObjectCommand({ Bucket: outputBucket, Key: outputKey }))
     .then((result) => result.Body?.transformToString());
   if (!translatedXliff) {
-    await updateTranslationJob(identityId, jobId, {
-      jobId: translateJobId,
-      status: "FAILED",
-      message: "Translation output was empty",
-    });
+    if (
+      !(await updateTranslationJob(identityId, jobId, {
+        jobId: translateJobId,
+        status: "FAILED",
+        message: "Translation output was empty",
+      }))
+    ) {
+      return removeTranslation(identityId, jobId);
+    }
     return "Empty translation output";
   }
   const targets = parseXliffTargets(translatedXliff);
@@ -133,11 +151,15 @@ export const handler = async (event: {
       ContentType: "application/json",
     }),
   );
-  await updateTranslationKey(identityId, jobId, translationOutputKey);
-  await updateTranslationJob(identityId, jobId, {
-    jobId: translateJobId,
-    status: "COMPLETED",
-  });
+  if (
+    !(await updateTranslationKey(identityId, jobId, translationOutputKey)) ||
+    !(await updateTranslationJob(identityId, jobId, {
+      jobId: translateJobId,
+      status: "COMPLETED",
+    }))
+  ) {
+    return removeTranslation(identityId, jobId);
+  }
 
   return `Translated transcript written for ${identityId}/${jobId} (${targetLanguage})`;
 };

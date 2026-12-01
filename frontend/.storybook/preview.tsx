@@ -9,6 +9,7 @@ import { AuthProvider } from "../context/auth-context";
 // Spies keep the real hooks, so stories can override what they return with
 // mocked(...).mockReturnValue in beforeEach. Storybook restores them between
 // stories.
+sb.mock(import("../hooks/useDeleteTranscription.tsx"), { spy: true });
 sb.mock(import("../hooks/useFeatures.tsx"), { spy: true });
 sb.mock(import("../hooks/useRpids.tsx"), { spy: true });
 

@@ -1,8 +1,8 @@
-import { Text, VStack } from "@chakra-ui/react";
+import { Text, VisuallyHidden, VStack } from "@chakra-ui/react";
 import type { OpenChangeDetails } from "@zag-js/dialog";
 import { uploadData } from "aws-amplify/storage";
 import { pick } from "lodash";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { v4 as uuid } from "uuid";
 import { MediaPlayerDrawer } from "@/components/mediaPlayerDrawer";
 import type { MediaPlayerDrawerProps } from "@/components/mediaPlayerDrawer/mediaPlayerDrawer";
@@ -25,6 +25,7 @@ interface UploadProps {
   uploaded: boolean;
   uploadFailed?: boolean;
   transcriptionProgress: any;
+  deleted?: boolean;
 }
 
 const Upload: NextPageWithLayout = () => {
@@ -180,10 +181,24 @@ const Upload: NextPageWithLayout = () => {
     });
   };
 
+  const uploadsRef = useRef<HTMLDivElement>(null);
+  const [announcement, setAnnouncement] = useState("");
+
+  // A deleted upload is kept, hidden, so the batch it was part of still counts
+  // as complete.
+  const onDeleted = (jobId: string, filename: string) => {
+    setUploadProps((current) => {
+      if (!current[jobId]) return current;
+      return { ...current, [jobId]: { ...current[jobId], deleted: true } };
+    });
+    setAnnouncement(`Deleted ${filename}`);
+  };
+
   const uploadEntries = Object.entries(uploadProps);
   const uploadsComplete =
     uploadEntries.length > 0 &&
     uploadEntries.every(([, p]) => p.uploaded || p.uploadFailed);
+  const shownEntries = uploadEntries.filter(([, p]) => !p.deleted);
 
   return (
     <>
@@ -194,34 +209,41 @@ const Upload: NextPageWithLayout = () => {
           uploadsComplete={uploadsComplete}
           onClearUploads={() => setUploadProps({})}
         >
-          {uploadEntries.length > 0 ? (
-            uploadEntries.map(
-              ([
-                key,
-                {
-                  filename,
-                  uploadProgressPercent,
-                  isPreparingUpload,
-                  uploadFailed,
-                },
-              ]) => (
-                <TranscriptionProgress
-                  key={key}
-                  jobId={key}
-                  filename={filename}
-                  uploadProgress={uploadProgressPercent}
-                  isPreparingUpload={isPreparingUpload}
-                  uploadFailed={uploadFailed}
-                  onPlayClick={onPlayClick}
-                />
-              ),
-            )
-          ) : (
-            <Text>
-              Your files are uploading. Their progress will appear here.
-            </Text>
-          )}
+          <VStack ref={uploadsRef} tabIndex={-1} align={"stretch"} gap={4}>
+            {shownEntries.length > 0 ? (
+              shownEntries.map(
+                ([
+                  key,
+                  {
+                    filename,
+                    uploadProgressPercent,
+                    isPreparingUpload,
+                    uploadFailed,
+                  },
+                ]) => (
+                  <TranscriptionProgress
+                    key={key}
+                    jobId={key}
+                    filename={filename}
+                    uploadProgress={uploadProgressPercent}
+                    isPreparingUpload={isPreparingUpload}
+                    uploadFailed={uploadFailed}
+                    onPlayClick={onPlayClick}
+                    onDeleted={onDeleted}
+                    deletedFocusEl={() => uploadsRef.current}
+                  />
+                ),
+              )
+            ) : uploadEntries.length > 0 ? (
+              <Text>You have deleted the files you uploaded.</Text>
+            ) : (
+              <Text>
+                Your files are uploading. Their progress will appear here.
+              </Text>
+            )}
+          </VStack>
         </MediaUpload>
+        <VisuallyHidden role={"status"}>{announcement}</VisuallyHidden>
       </VStack>
       <MediaPlayerDrawer
         mediaUrl={play?.mediaUrl}

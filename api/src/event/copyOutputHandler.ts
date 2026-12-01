@@ -3,7 +3,7 @@ import { CopyObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import type { S3Handler } from "aws-lambda";
 import xray from "aws-xray-sdk";
 
-import s3Client from "../client/s3Client";
+import s3Client, { deleteObjects } from "../client/s3Client";
 import { downloadKey } from "../service/transcriptionService";
 import {
   type TranscriptDocument,
@@ -63,13 +63,18 @@ export const handler: S3Handler = async (event) => {
           bucketName,
           key,
         );
-        await downloadKey(
-          identityId,
-          jobId,
-          usersKey,
-          audioSeconds,
-          identifiedLanguage,
-        );
+        if (
+          !(await downloadKey(
+            identityId,
+            jobId,
+            usersKey,
+            audioSeconds,
+            identifiedLanguage,
+          ))
+        ) {
+          await deleteObjects(bucketName, [usersKey]);
+          console.log(`Removed ${usersKey}, whose job has been deleted`);
+        }
       } catch (e) {
         console.error(`Failed to copy ${key} to ${usersKey} because: ${e}`, e);
       }

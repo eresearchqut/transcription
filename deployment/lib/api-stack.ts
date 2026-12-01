@@ -322,6 +322,50 @@ export class ApiStack extends cdk.Stack {
     usageTable.grant(apiFunction, "dynamodb:PutItem");
     dmpCredentials?.grantRead(apiFunction);
     featureFlags.grantRead(apiFunction);
+    // DELETE /transcription/{jobId} removes what the job left in the bucket,
+    // including the objects outside the user's own folder, and its Transcribe
+    // job. It reads the job's status first when the record hasn't caught up
+    // with it, and when Transcribe refuses to delete the job.
+    apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: [
+          "transcribe:GetTranscriptionJob",
+          "transcribe:DeleteTranscriptionJob",
+        ],
+        resources: [
+          `arn:aws:transcribe:${this.region}:${this.account}:transcription-job/*`,
+        ],
+      }),
+    );
+    apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:DeleteObject"],
+        resources: [
+          `${dataBucket.bucketArn}/users/*/*.upload`,
+          `${dataBucket.bucketArn}/users/*/*.json`,
+          `${dataBucket.bucketArn}/users/*/summary/*`,
+          `${dataBucket.bucketArn}/users/*/translations/*`,
+          `${dataBucket.bucketArn}/transcription/*`,
+          `${dataBucket.bucketArn}/translations/input/*`,
+          `${dataBucket.bucketArn}/translations/output/*`,
+        ],
+      }),
+    );
+    apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:ListBucket"],
+        resources: [dataBucket.bucketArn],
+        conditions: {
+          StringLike: {
+            "s3:prefix": [
+              "users/*/translations/*",
+              "translations/input/*",
+              "translations/output/*",
+            ],
+          },
+        },
+      }),
+    );
 
     const userPoolArn = cdk.Fn.importValue(
       `${props.parameters.UserPoolStackName}-UserPoolArn`,
@@ -518,6 +562,7 @@ export class ApiStack extends cdk.Stack {
       },
       environment: {
         TABLE_NAME: dataTable.tableName,
+        USAGE_TABLE_NAME: usageTable.tableName,
         BUCKET_NAME: dataBucket.bucketName,
         APPLICATION_NAME: props.parameters.ApplicationName,
         ENVIRONMENT: props.parameters.Environment,
@@ -538,7 +583,16 @@ export class ApiStack extends cdk.Stack {
         effect: iam.Effect.ALLOW,
       }),
     );
+    // Removes its copy when the user deleted the job while it was copying.
+    copyOutputFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:DeleteObject"],
+        resources: [`${dataBucket.bucketArn}/users/*/*.json`],
+      }),
+    );
     dataTable.grantReadWriteData(copyOutputFunction);
+    // A job deleted while it was measured has its usage written directly.
+    usageTable.grant(copyOutputFunction, "dynamodb:UpdateItem");
     dataBucket.addEventNotification(
       s3.EventType.OBJECT_CREATED,
       new s3n.LambdaDestination(copyOutputFunction),
@@ -563,6 +617,7 @@ export class ApiStack extends cdk.Stack {
         },
         environment: {
           TABLE_NAME: dataTable.tableName,
+          USAGE_TABLE_NAME: usageTable.tableName,
           BUCKET_NAME: dataBucket.bucketName,
           APPLICATION_NAME: props.parameters.ApplicationName,
           ENVIRONMENT: props.parameters.Environment,
@@ -586,6 +641,13 @@ export class ApiStack extends cdk.Stack {
         effect: iam.Effect.ALLOW,
       }),
     );
+    // Removes its summary when the user deleted the job while it was written.
+    summariseTranscriptionFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["s3:DeleteObject"],
+        resources: [`${dataBucket.bucketArn}/users/*/summary/*`],
+      }),
+    );
     summariseTranscriptionFunction.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["bedrock:InvokeModel"],
@@ -597,6 +659,7 @@ export class ApiStack extends cdk.Stack {
       }),
     );
     dataTable.grantReadWriteData(summariseTranscriptionFunction);
+    usageTable.grant(summariseTranscriptionFunction, "dynamodb:UpdateItem");
     dataBucket.addEventNotification(
       s3.EventType.OBJECT_CREATED,
       new s3n.LambdaDestination(summariseTranscriptionFunction),
@@ -673,6 +736,7 @@ export class ApiStack extends cdk.Stack {
         },
         environment: {
           TABLE_NAME: dataTable.tableName,
+          USAGE_TABLE_NAME: usageTable.tableName,
           BUCKET_NAME: dataBucket.bucketName,
           APPLICATION_NAME: props.parameters.ApplicationName,
           ENVIRONMENT: props.parameters.Environment,
@@ -704,6 +768,7 @@ export class ApiStack extends cdk.Stack {
     );
     dataBucket.grantReadWrite(translateStartFunction);
     dataTable.grantReadWriteData(translateStartFunction);
+    usageTable.grant(translateStartFunction, "dynamodb:UpdateItem");
 
     const translateStartRule = new events.Rule(this, "TranslateStartRule", {
       eventPattern: {

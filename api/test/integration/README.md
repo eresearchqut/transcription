@@ -4,7 +4,7 @@
 
 Uploads use researcher1001's fake plans in `scripts/ministack/dmp`, so the suite needs the local DMP stand-in rather than a real DMP. It also checks that the job fails without starting a transcription when the plan is archived, belongs to another researcher, is shared without access to transcription, or doesn't exist. The stand-in answers those the way DMP v1 does, with a 404 for the first and last and a 403 for the other two.
 
-The usage test follows the DynamoDB stream from the job table to the usage table. It waits for the completed job's usage record, deletes the job record to stand in for its TTL expiry, and checks that the usage record survives with `expiredAt` set.
+The usage test follows the DynamoDB stream from the job table to the usage table. It waits for the completed job's usage record, deletes the job record, and checks that the usage record survives with `deletedAt` set. Only DynamoDB's own TTL removals count as expiry, and a TTL removal can't be triggered on demand, so `expiredAt` is only covered by the unit tests.
 
 The usage log is on locally, so the upload handler rejects uploads from an identity with no usage profile. The frontend writes the profile with `PUT /user`, which needs an ID token, so the suite writes researcher1001's profile to the usage table itself before the first upload.
 
@@ -40,3 +40,4 @@ Both translation paths run. One is the short circuit where the source and target
 - Translated text. MiniStack's translation is a deterministic, language-tagged transformation, so the batch test checks structure: the same segment count, the same `start_time` values, and changed text in every segment.
 - Summary text. MiniStack answers Bedrock with a canned reply prefixed `[ministack mock` unless `MINISTACK_BEDROCK_PROXY_URL` points at an OpenAI-compatible endpoint, so the test only checks for a non-empty summary.
 - How the frontend renders a translated document. `frontend` has no test runner.
+- Deleting a transcription. Nothing calls `DELETE /transcription/{jobId}`, so its grants, and the ones the handlers use to remove what they write for a deleted job, aren't checked against MiniStack's IAM.

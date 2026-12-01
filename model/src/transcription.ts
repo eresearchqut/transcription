@@ -71,6 +71,12 @@ export interface Transcription {
     message?: string;
   };
   ttl: number;
+  /**
+   * When the user asked for the job to be deleted. Set until the deletion
+   * finishes and the record is removed, so a deletion that fails partway can
+   * be retried, and handlers still running for the job don't add to it.
+   */
+  deletedAt?: string;
   jobStatusUpdated?: {
     detail: {
       TranscriptionJobStatus: string;

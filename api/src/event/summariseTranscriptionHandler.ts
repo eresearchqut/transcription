@@ -6,7 +6,7 @@ import xray from "aws-xray-sdk";
 import type { Transcription } from "model";
 
 import { bedrockClientConfig, invokeModel } from "../client/bedrockClient";
-import s3Client from "../client/s3Client";
+import s3Client, { deleteObjects } from "../client/s3Client";
 import {
   getTranscription,
   normaliseJobId,
@@ -49,11 +49,13 @@ export const handler = async (event: S3Event) => {
     promises.push(
       getTranscription(identityId, jobId)
         .then((transcriptionRecord) => {
-          return transcriptionRecord as Transcription;
+          return transcriptionRecord as Transcription | undefined;
         })
         .then(
-          ({ metadata: { generatesummary: generateSummary } }: Transcription) =>
-            JSON.parse(generateSummary?.toLowerCase()),
+          (transcription) =>
+            !!transcription &&
+            !transcription.deletedAt &&
+            JSON.parse(transcription.metadata.generatesummary?.toLowerCase()),
         )
         .then(async (generateSummary: boolean) => {
           if (generateSummary) {
@@ -83,7 +85,19 @@ export const handler = async (event: S3Event) => {
                     Body: text,
                   }),
                 );
-                return updateSummaryKey(identityId, jobId, summaryKey, usage);
+                if (
+                  !(await updateSummaryKey(
+                    identityId,
+                    jobId,
+                    summaryKey,
+                    usage,
+                  ))
+                ) {
+                  await deleteObjects(bucketName, [summaryKey]);
+                  console.log(
+                    `Removed ${summaryKey}, whose job has been deleted`,
+                  );
+                }
               });
           } else {
             return Promise.resolve({});

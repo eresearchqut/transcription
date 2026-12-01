@@ -239,7 +239,7 @@ const Login: NextPageWithLayout = () => {
                 </List.Item>
                 <List.Item>
                   Kept for {formatDuration(TRANSCRIBE_QUOTAS.storageDuration)}{" "}
-                  and then automatically deleted
+                  and then automatically deleted, unless you delete them sooner
                 </List.Item>
                 <List.Item>Encrypted in transit and at rest</List.Item>
                 <List.Item>Only accessible by the uploader</List.Item>
@@ -272,8 +272,8 @@ const Login: NextPageWithLayout = () => {
                 <Text>
                   So we can report on how the service is used and what it costs,
                   we keep a record of each transcription after the media and
-                  transcript themselves have been deleted. This record is kept
-                  indefinitely and covers:
+                  transcript themselves have been deleted, whether automatically
+                  or by you. This record is kept indefinitely and covers:
                 </Text>
                 <List.Root listStylePosition={"inside"}>
                   {rpidLogged && (
@@ -283,7 +283,8 @@ const Login: NextPageWithLayout = () => {
                     </List.Item>
                   )}
                   <List.Item>
-                    Who submitted it, and when it started and finished
+                    Who submitted it, when it started and finished, and when it
+                    was deleted
                   </List.Item>
                   <List.Item>
                     The languages, media format, and options chosen, such as PII
