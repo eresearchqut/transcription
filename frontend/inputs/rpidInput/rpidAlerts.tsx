@@ -10,7 +10,6 @@ export const PLANS_FAILED_TITLE = "Your research plans could not be retrieved.";
 
 export interface RpidAlertsProps
   extends Pick<UseRpidsState, "rpids" | "isLoading" | "isError"> {
-  /** Shows a button that checks the user's plans again. */
   onCheckAgain?: () => void;
   isChecking?: boolean;
 }
@@ -23,8 +22,6 @@ export const RpidAlerts: FunctionComponent<RpidAlertsProps> = ({
   onCheckAgain,
   isChecking = false,
 }) => {
-  // aria-disabled rather than disabled keeps focus on the button while it
-  // checks, so screen reader users stay where they were.
   const checkAgain = onCheckAgain && (
     <Button
       variant={"outline"}

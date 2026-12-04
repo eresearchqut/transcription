@@ -10,9 +10,7 @@ export interface UseRpidsState {
   rpids: Rpid[] | undefined;
   isLoading: boolean;
   isError: boolean;
-  /** True once a request for the plans has finished, whether or not it failed. */
   isFetched: boolean;
-  /** Requests the plans again, even if they are not yet stale, and resolves with the answer. */
   refetch: () => Promise<Pick<UseRpidsState, "rpids" | "isError">>;
 }
 
