@@ -237,9 +237,21 @@ const Login: NextPageWithLayout = () => {
                 </List.Item>
                 <List.Item>Encrypted in transit and at rest</List.Item>
                 <List.Item>Only accessible by the uploader</List.Item>
+                <List.Item>
+                  Not used to train or improve AWS AI services, such as Amazon
+                  Transcribe and Amazon Translate
+                </List.Item>
               </List.Root>
               <Text mt={2}>
-                For more information refer to the{" "}
+                QUT has opted out of this use with an{" "}
+                <ExternalLink
+                  href={
+                    "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out.html"
+                  }
+                >
+                  AWS AI services opt-out policy
+                </ExternalLink>
+                . For more information refer to the{" "}
                 <ExternalLink
                   href={
                     "https://docs.aws.amazon.com/transcribe/latest/dg/security.html"
