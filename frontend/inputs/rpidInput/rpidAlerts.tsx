@@ -5,8 +5,9 @@ import { Alert } from "@/components/ui/alert";
 import type { UseRpidsState } from "../../hooks/useRpids";
 import { DMP_URL } from "../../utils/dmp";
 
-export const NO_PLANS_TITLE = "You have no active research plans.";
-export const PLANS_FAILED_TITLE = "Your research plans could not be retrieved.";
+export const NO_PLANS_TITLE = "You have no active data management plans.";
+export const PLANS_FAILED_TITLE =
+  "Your data management plans could not be retrieved.";
 
 export interface RpidAlertsProps
   extends Pick<UseRpidsState, "rpids" | "isLoading" | "isError"> {

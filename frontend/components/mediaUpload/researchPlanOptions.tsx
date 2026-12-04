@@ -36,11 +36,11 @@ export const ResearchPlanOptions: FunctionComponent<
   const problem = rpid
     ? undefined
     : isLoading
-      ? "Wait for your research plans to load."
+      ? "Wait for your data management plans to load."
       : isError
-        ? "Your research plans could not be retrieved."
+        ? "Your data management plans could not be retrieved."
         : rpids?.length === 0
-          ? "You have no active research plans."
+          ? "You have no active data management plans."
           : "Select a plan.";
 
   useEffect(() => {

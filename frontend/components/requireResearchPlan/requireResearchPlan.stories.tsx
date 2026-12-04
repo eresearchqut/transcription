@@ -11,8 +11,8 @@ const RPIDS: Rpid[] = [
 ];
 
 const STEPS = "The upload steps appear here.";
-const NO_PLANS = "You have no active research plans.";
-const FAILED = "Your research plans could not be retrieved.";
+const NO_PLANS = "You have no active data management plans.";
+const FAILED = "Your data management plans could not be retrieved.";
 
 type State = Omit<UseRpidsState, "refetch">;
 
