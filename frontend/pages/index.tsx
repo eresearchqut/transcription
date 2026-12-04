@@ -7,6 +7,7 @@ import { v4 as uuid } from "uuid";
 import { MediaPlayerDrawer } from "@/components/mediaPlayerDrawer";
 import type { MediaPlayerDrawerProps } from "@/components/mediaPlayerDrawer/mediaPlayerDrawer";
 import { MediaUpload, type TranscribeProps } from "@/components/mediaUpload";
+import { RequireResearchPlan } from "@/components/requireResearchPlan";
 import { TranscriptionProgress } from "@/components/transcriptionProgress";
 import type { NextPageWithLayout } from "@/pages/_app";
 import { useAnalytics } from "../context/analytics-context";
@@ -174,34 +175,36 @@ const Upload: NextPageWithLayout = () => {
   return (
     <>
       <VStack gap={4} align="stretch">
-        <MediaUpload
-          onSubmit={uploadFiles}
-          identityId={user?.id}
-          uploadsComplete={uploadsComplete}
-          onClearUploads={() => setUploadProps({})}
-        >
-          {uploadEntries.length > 0 ? (
-            uploadEntries.map(
-              ([
-                key,
-                { filename, uploadProgressPercent, isPreparingUpload },
-              ]) => (
-                <TranscriptionProgress
-                  key={key}
-                  jobId={key}
-                  filename={filename}
-                  uploadProgress={uploadProgressPercent}
-                  isPreparingUpload={isPreparingUpload}
-                  onPlayClick={onPlayClick}
-                />
-              ),
-            )
-          ) : (
-            <Text>
-              Your files are uploading. Their progress will appear here.
-            </Text>
-          )}
-        </MediaUpload>
+        <RequireResearchPlan inProgress={uploadEntries.length > 0}>
+          <MediaUpload
+            onSubmit={uploadFiles}
+            identityId={user?.id}
+            uploadsComplete={uploadsComplete}
+            onClearUploads={() => setUploadProps({})}
+          >
+            {uploadEntries.length > 0 ? (
+              uploadEntries.map(
+                ([
+                  key,
+                  { filename, uploadProgressPercent, isPreparingUpload },
+                ]) => (
+                  <TranscriptionProgress
+                    key={key}
+                    jobId={key}
+                    filename={filename}
+                    uploadProgress={uploadProgressPercent}
+                    isPreparingUpload={isPreparingUpload}
+                    onPlayClick={onPlayClick}
+                  />
+                ),
+              )
+            ) : (
+              <Text>
+                Your files are uploading. Their progress will appear here.
+              </Text>
+            )}
+          </MediaUpload>
+        </RequireResearchPlan>
       </VStack>
       <MediaPlayerDrawer
         mediaUrl={play?.mediaUrl}

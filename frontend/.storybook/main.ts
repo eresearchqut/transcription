@@ -7,5 +7,9 @@ const config: StorybookConfig = {
     name: "@storybook/nextjs",
     options: {},
   },
+  env: (config) => ({
+    ...config,
+    NEXT_PUBLIC_DMP_URL: process.env.NEXT_PUBLIC_DMP_URL ?? "",
+  }),
 };
 export default config;

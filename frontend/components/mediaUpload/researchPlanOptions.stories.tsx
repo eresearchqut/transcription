@@ -21,6 +21,8 @@ const meta = {
       rpids: RPIDS,
       isLoading: false,
       isError: false,
+      isFetched: true,
+      refetch: fn(),
     });
   },
 } satisfies Meta<typeof ResearchPlanOptions>;
@@ -59,13 +61,15 @@ export const Loading: Story = {
       rpids: undefined,
       isLoading: true,
       isError: false,
+      isFetched: false,
+      refetch: fn(),
     });
   },
   play: async ({ args }) => {
     await expect(args.onChange).toHaveBeenLastCalledWith({
       rpid: undefined,
       valid: false,
-      problems: ["Wait for your research plans to load."],
+      problems: ["Wait for your data management plans to load."],
     });
   },
 };
@@ -76,16 +80,18 @@ export const NoPlans: Story = {
       rpids: [],
       isLoading: false,
       isError: false,
+      isFetched: true,
+      refetch: fn(),
     });
   },
   play: async ({ args, canvas }) => {
     await expect(
-      canvas.getByText("You have no active research plans."),
+      canvas.getByText("You have no active data management plans."),
     ).toBeVisible();
     await expect(args.onChange).toHaveBeenLastCalledWith({
       rpid: undefined,
       valid: false,
-      problems: ["You have no active research plans."],
+      problems: ["You have no active data management plans."],
     });
   },
 };
@@ -96,11 +102,13 @@ export const Failed: Story = {
       rpids: undefined,
       isLoading: false,
       isError: true,
+      isFetched: true,
+      refetch: fn(),
     });
   },
   play: async ({ args, canvas }) => {
     await expect(
-      canvas.getByText("Your research plans could not be retrieved."),
+      canvas.getByText("Your data management plans could not be retrieved."),
     ).toBeVisible();
     await expect(
       canvas.getByRole("link", { name: "eresearch@qut.edu.au" }),
@@ -108,7 +116,7 @@ export const Failed: Story = {
     await expect(args.onChange).toHaveBeenLastCalledWith({
       rpid: undefined,
       valid: false,
-      problems: ["Your research plans could not be retrieved."],
+      problems: ["Your data management plans could not be retrieved."],
     });
   },
 };
