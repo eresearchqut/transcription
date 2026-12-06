@@ -248,6 +248,7 @@ const Login: NextPageWithLayout = () => {
                   href={
                     "https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_ai-opt-out.html"
                   }
+                  whiteSpace={"normal"}
                 >
                   AWS AI services opt-out policy
                 </ExternalLink>
@@ -256,6 +257,7 @@ const Login: NextPageWithLayout = () => {
                   href={
                     "https://docs.aws.amazon.com/transcribe/latest/dg/security.html"
                   }
+                  whiteSpace={"normal"}
                 >
                   Amazon Transcribe Security Documentation
                 </ExternalLink>{" "}
@@ -264,6 +266,7 @@ const Login: NextPageWithLayout = () => {
                   href={
                     "https://docs.aws.amazon.com/translate/latest/dg/security.html"
                   }
+                  whiteSpace={"normal"}
                 >
                   Amazon Translate Security Documentation
                 </ExternalLink>
