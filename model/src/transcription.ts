@@ -59,16 +59,38 @@ export interface Transcription {
    * longest.
    */
   identifiedLanguage?: string;
+  /**
+   * The media format Transcribe detected, such as `mp3` or `mp4`, read from
+   * the job when it finishes.
+   */
+  mediaFormat?: string;
   audioSeconds?: number;
   summaryUsage?: {
     inputTokens?: number;
     outputTokens?: number;
+  };
+  /**
+   * The outcome of the latest attempt at a summary, and the Bedrock model it
+   * asked. A failure before the model was asked has no `modelId`. A failed
+   * attempt that Lambda retries is replaced by the retry's.
+   */
+  summaryJob?: {
+    status: "COMPLETED" | "FAILED";
+    modelId?: string;
+    message?: string;
   };
   translationCharacters?: number;
   translationJob?: {
     jobId: string;
     status: string;
     message?: string;
+    /**
+     * Translate's submit and end times. A translation settled without
+     * Translate, by copying the transcript or failing before Translate
+     * accepted it, has both set to when that happened.
+     */
+    startedAt?: string;
+    completedAt?: string;
   };
   ttl: number;
   jobStatusUpdated?: {

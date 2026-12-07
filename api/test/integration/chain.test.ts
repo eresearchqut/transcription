@@ -499,12 +499,14 @@ describe("usage audit log", () => {
         mimeType: "audio/mpeg",
         piiRedaction: false,
         summaryRequested: true,
+        summaryStatus: "COMPLETED",
         translationRequested: false,
         bytesUploaded: 1024,
         usageMonth: usage.startedAt.slice(0, 7),
       });
       expect(usage).not.toHaveProperty("researchProject");
       expect(usage.audioSeconds).toBeGreaterThan(0);
+      expect(usage.summaryModel).toBeDefined();
       expect(usage.completedAt).toBeDefined();
       expect(JSON.stringify(usage)).not.toContain("integration.mp3");
 

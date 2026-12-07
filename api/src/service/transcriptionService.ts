@@ -1,4 +1,7 @@
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import type { StartTranscriptionJobResponse } from "@aws-sdk/client-transcribe";
+
+import type { Transcription } from "model";
 
 import {
   createResource,
@@ -95,6 +98,13 @@ export const jobStatusUpdated = (
     JSON.parse(JSON.stringify(jobStatusUpdated)),
   );
 
+export const mediaFormat = (
+  identityId: string,
+  jobId: string,
+  mediaFormat: string,
+) =>
+  updateResource(identityId, normaliseJobId(jobId), "mediaFormat", mediaFormat);
+
 export const downloadKey = (
   identityId: string,
   jobId: string,
@@ -112,12 +122,39 @@ export const summaryKey = (
   identityId: string,
   jobId: string,
   summaryKey: string,
+  modelId: string,
   summaryUsage?: { inputTokens?: number; outputTokens?: number },
 ) =>
   updateResources(identityId, normaliseJobId(jobId), {
     summaryKey,
     summaryUsage,
+    summaryJob: { status: "COMPLETED", modelId },
   });
+
+/**
+ * Records why a summary failed, and the model it asked if it got that far.
+ * Resolves false, leaving the record alone, when the job already has a
+ * summary, as when a repeated event fails after an earlier one succeeded.
+ */
+export const summaryFailed = (
+  identityId: string,
+  jobId: string,
+  message: string,
+  modelId?: string,
+) =>
+  updateResources(
+    identityId,
+    normaliseJobId(jobId),
+    { summaryJob: { status: "FAILED", modelId, message } },
+    "attribute_exists(pk) AND attribute_not_exists(summaryKey)",
+  )
+    .then(() => true)
+    .catch((error) => {
+      if (error instanceof ConditionalCheckFailedException) {
+        return false;
+      }
+      throw error;
+    });
 
 export const translationKey = (
   identityId: string,
@@ -134,7 +171,7 @@ export const translationKey = (
 export const translationJob = (
   identityId: string,
   jobId: string,
-  translationJob: { jobId: string; status: string; message?: string },
+  translationJob: NonNullable<Transcription["translationJob"]>,
   translationCharacters?: number,
 ) =>
   updateResources(identityId, normaliseJobId(jobId), {

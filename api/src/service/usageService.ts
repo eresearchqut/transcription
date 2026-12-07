@@ -51,6 +51,7 @@ export const toUsageRecord = (record: Transcription): UsageRecord => {
     resolvedLanguage: resolvedLanguage(record),
     targetLanguage: metadata.targetlanguage || undefined,
     mimeType: metadata.mimetype || undefined,
+    mediaFormat: record.mediaFormat,
 
     piiRedaction: parseBoolean(metadata.enablepiiredaction),
     summaryRequested: parseBoolean(metadata.generatesummary),
@@ -58,14 +59,19 @@ export const toUsageRecord = (record: Transcription): UsageRecord => {
 
     bytesUploaded: record.uploadEvent?.object?.size,
     audioSeconds: record.audioSeconds,
+    summaryModel: record.summaryJob?.modelId,
     summaryInputTokens: record.summaryUsage?.inputTokens,
     summaryOutputTokens: record.summaryUsage?.outputTokens,
     translationCharacters: record.translationCharacters,
 
     status,
     failureReason: record.jobStatusUpdated?.detail.FailureReason,
+    summaryStatus: record.summaryJob?.status,
+    summaryFailureReason: record.summaryJob?.message,
     translationStatus: record.translationJob?.status,
     translationFailureReason: record.translationJob?.message,
+    translationStartedAt: record.translationJob?.startedAt,
+    translationCompletedAt: record.translationJob?.completedAt,
 
     usageMonth: startedAt.slice(0, 7),
     startedAt,

@@ -26,7 +26,10 @@ export interface UsageRecord {
    */
   resolvedLanguage?: string;
   targetLanguage?: string;
+  /** The file type the browser reported. */
   mimeType?: string;
+  /** The media format Transcribe detected, such as `mp3` or `mp4`. */
+  mediaFormat?: string;
 
   piiRedaction: boolean;
   summaryRequested: boolean;
@@ -34,14 +37,33 @@ export interface UsageRecord {
 
   bytesUploaded?: number;
   audioSeconds?: number;
+  /**
+   * The Bedrock model the summary asked, which prices its tokens. Absent when
+   * the summary failed before the model was asked.
+   */
+  summaryModel?: string;
   summaryInputTokens?: number;
   summaryOutputTokens?: number;
   translationCharacters?: number;
 
   status?: TranscriptionJobStatus;
   failureReason?: string;
+  summaryStatus?: string;
+  /**
+   * The error's name, or for a model that returned no text, why it stopped.
+   * Error messages can quote what failed, such as the object key in an S3
+   * denial, so they aren't kept.
+   */
+  summaryFailureReason?: string;
   translationStatus?: string;
+  /**
+   * The error's name, or a message of the handler's own. Messages from AWS,
+   * including Translate's reason for a failed job, can name S3 objects, so
+   * they aren't kept.
+   */
   translationFailureReason?: string;
+  translationStartedAt?: string;
+  translationCompletedAt?: string;
 
   usageMonth: string;
   startedAt: string;

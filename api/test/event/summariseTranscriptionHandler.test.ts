@@ -171,6 +171,10 @@ describe("summariseTranscriptionHandler", () => {
       inputTokens: 900,
       outputTokens: 120,
     });
+    expect(transcription.summaryJob).toEqual({
+      status: "COMPLETED",
+      modelId: "au.anthropic.claude-haiku-5-5",
+    });
   });
 
   test("does not store a summary when the model returns no text", async () => {
@@ -227,5 +231,114 @@ describe("summariseTranscriptionHandler", () => {
       "0d6f1a3e-7c4b-4e5a-9f2d-8b1c3a5e7f90",
     )) as Transcription;
     expect(transcription.summaryKey).toBeUndefined();
+    expect(transcription.summaryJob).toEqual({
+      status: "FAILED",
+      modelId: "au.anthropic.claude-haiku-5-5",
+      message: "Model returned no text (stop_reason: max_tokens)",
+    });
+  });
+
+  const summariseFailing = async (
+    jobId: string,
+    record: Record<string, unknown>,
+  ) => {
+    await dynamoDBClient.send(
+      new PutItemCommand({
+        TableName: tableName,
+        Item: marshall({
+          pk: "76c65a59-1c57-489b-be96-020ceaa9675a",
+          sk: jobId,
+          metadata: { generatesummary: "true" },
+          ...record,
+        }),
+      }),
+    );
+    await expect(
+      handler({
+        Records: [
+          {
+            s3: {
+              bucket: { name: "local-transcriptions" },
+              object: {
+                key: `users/76c65a59-1c57-489b-be96-020ceaa9675a/${jobId}.json`,
+              },
+            },
+          },
+        ],
+      } as S3Event),
+    ).rejects.toThrow();
+    return (await getResource(
+      "76c65a59-1c57-489b-be96-020ceaa9675a",
+      jobId,
+    )) as Transcription;
+  };
+
+  test("keeps the outcome of a summary that a repeated event fails to redo", async () => {
+    const summaryJob = {
+      status: "COMPLETED",
+      modelId: "au.anthropic.claude-haiku-5-5",
+    };
+    s3ClientMock.on(GetObjectCommand).resolves({
+      Body: sdkStreamMixin(
+        Readable.from(
+          JSON.stringify({ results: { transcripts: [{ transcript: "hi" }] } }),
+        ),
+      ),
+    });
+    bedrockClientMock
+      .on(InvokeModelCommand)
+      .rejects(new Error("Too many requests"));
+
+    const transcription = await summariseFailing(
+      "5c4b3a29-1807-4f6e-9d5c-4b3a29180716",
+      {
+        summaryKey: "users/76c65a59-1c57-489b-be96-020ceaa9675a/summary/x",
+        summaryJob,
+      },
+    );
+
+    expect(transcription.summaryJob).toEqual(summaryJob);
+  });
+
+  test.each([
+    {
+      name: "a transcript that isn't JSON",
+      transcript: () =>
+        s3ClientMock.on(GetObjectCommand).resolves({
+          Body: sdkStreamMixin(Readable.from("Private words, not JSON")),
+        }),
+      reason: "SyntaxError",
+    },
+    {
+      name: "an S3 denial that names the object",
+      transcript: () =>
+        s3ClientMock
+          .on(GetObjectCommand)
+          .rejects(
+            Object.assign(
+              new Error(
+                'not authorized to perform: s3:GetObject on resource: "arn:aws:s3:::local-transcriptions/users/76c65a59-1c57-489b-be96-020ceaa9675a/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d.json"',
+              ),
+              { name: "AccessDenied" },
+            ),
+          ),
+      reason: "AccessDenied",
+    },
+  ])("records only the name of an error before the model is asked, for $name", async ({
+    transcript,
+    reason,
+  }) => {
+    transcript();
+
+    const transcription = await summariseFailing(
+      "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      {},
+    );
+
+    expect(transcription.summaryJob).toEqual({
+      status: "FAILED",
+      message: reason,
+    });
+    expect(bedrockClientMock).not.toHaveReceivedCommand(InvokeModelCommand);
   });
 });

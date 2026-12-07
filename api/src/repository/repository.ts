@@ -79,6 +79,7 @@ export const updateResources = (
   pk: string,
   sk: string,
   attributes: Record<string, string | number | boolean | object | undefined>,
+  conditionExpression?: string,
 ) => {
   const entries = Object.entries(attributes).filter(
     ([, value]) => value !== undefined,
@@ -90,6 +91,7 @@ export const updateResources = (
       Key: marshall({ pk, sk }),
       ReturnValues: "UPDATED_NEW",
       UpdateExpression: `set ${[...assignments, "#date = :date", "#ttl = :ttl"].join(", ")}`,
+      ConditionExpression: conditionExpression,
       ExpressionAttributeNames: {
         ...Object.fromEntries(
           entries.map(([name], index) => [`#n${index}`, name]),

@@ -23,13 +23,15 @@ const WRITE_ONCE_ATTRIBUTES = new Set([
 ]);
 
 /**
- * Removed when the latest image has none, as when a job or translation that
- * failed is started again. Other attributes an image lacks are left alone, so
- * replaying an older image doesn't remove metered units.
+ * Removed when the latest image has none, as when a job, summary or
+ * translation that failed is started again. Other attributes an image lacks
+ * are left alone, so replaying an older image doesn't remove metered units.
  */
 const CLEARED_WHEN_ABSENT: (keyof UsageRecord)[] = [
   "failureReason",
+  "summaryFailureReason",
   "translationFailureReason",
+  "translationCompletedAt",
 ];
 
 /**

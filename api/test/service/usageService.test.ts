@@ -31,9 +31,20 @@ describe("usageService", () => {
       transcription({
         rpid: "RPID-1234",
         username: "testuid",
+        mediaFormat: "wav",
         audioSeconds: 128.4,
         summaryUsage: { inputTokens: 900, outputTokens: 120 },
+        summaryJob: {
+          status: "COMPLETED",
+          modelId: "au.anthropic.claude-haiku-5-5",
+        },
         translationCharacters: 4321,
+        translationJob: {
+          jobId: "tjid",
+          status: "COMPLETED",
+          startedAt: "2026-08-06T01:10:00.000Z",
+          completedAt: "2026-08-06T01:25:00.000Z",
+        },
       }),
     );
 
@@ -48,14 +59,20 @@ describe("usageService", () => {
         sourceLanguages: ["en-AU", "fr-FR"],
         targetLanguage: "es",
         mimeType: "audio/wav",
+        mediaFormat: "wav",
         piiRedaction: false,
         summaryRequested: true,
         translationRequested: true,
         bytesUploaded: 1292288,
         audioSeconds: 128.4,
+        summaryModel: "au.anthropic.claude-haiku-5-5",
         summaryInputTokens: 900,
         summaryOutputTokens: 120,
+        summaryStatus: "COMPLETED",
         translationCharacters: 4321,
+        translationStatus: "COMPLETED",
+        translationStartedAt: "2026-08-06T01:10:00.000Z",
+        translationCompletedAt: "2026-08-06T01:25:00.000Z",
         usageMonth: "2026-08",
         startedAt: "2026-08-06T01:02:03.000Z",
         updatedAt: "2026-08-06T01:02:03.000Z",
@@ -170,9 +187,14 @@ describe("usageService", () => {
     expect(record.summaryRequested).toBe(false);
   });
 
-  it("carries the translation status and failure message", () => {
+  it("carries the summary and translation failure messages", () => {
     const record = toUsageRecord(
       transcription({
+        summaryJob: {
+          status: "FAILED",
+          modelId: "au.anthropic.claude-haiku-5-5",
+          message: "Model access is denied",
+        },
         translationJob: {
           jobId: "tjid",
           status: "FAILED",
@@ -181,6 +203,8 @@ describe("usageService", () => {
       }),
     );
 
+    expect(record.summaryStatus).toEqual("FAILED");
+    expect(record.summaryFailureReason).toEqual("Model access is denied");
     expect(record.translationStatus).toEqual("FAILED");
     expect(record.translationFailureReason).toEqual(
       "UnsupportedLanguagePairException",

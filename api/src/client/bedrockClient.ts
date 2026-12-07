@@ -8,7 +8,7 @@ export const bedrockClientConfig = {
 };
 
 const ANTHROPIC_VERSION = process.env.ANTHROPIC_VERSION ?? "bedrock-2023-05-31";
-const BEDROCK_MODEL_ID =
+export const BEDROCK_MODEL_ID =
   process.env.BEDROCK_MODEL_ID ?? "au.anthropic.claude-haiku-5-5";
 
 interface ContentBlock {
@@ -23,6 +23,9 @@ export interface ModelInvocation {
     outputTokens?: number;
   };
 }
+
+/** The model's response had no text block, as when it stops while thinking. */
+export class ModelReturnedNoText extends Error {}
 
 export const invokeModel = async (
   client: BedrockRuntimeClient,
@@ -55,7 +58,7 @@ export const invokeModel = async (
     (block) => block.type === "text",
   )?.text;
   if (!text) {
-    throw new Error(
+    throw new ModelReturnedNoText(
       `Model returned no text (stop_reason: ${responseBody.stop_reason})`,
     );
   }

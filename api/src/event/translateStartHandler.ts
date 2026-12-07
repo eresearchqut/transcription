@@ -44,6 +44,12 @@ if (process.env.NODE_ENV !== "test") {
   xray.captureAWSv3Client(translateClient);
 }
 
+/** The times of a translation settled here, without Translate. */
+const settledNow = () => {
+  const now = new Date().toISOString();
+  return { startedAt: now, completedAt: now };
+};
+
 export const handler = async (event: { detail?: TranscriptionJob }) => {
   const transcriptionJobName = event?.detail?.TranscriptionJobName?.replace(
     /'/g,
@@ -70,6 +76,16 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
   }
   if (!enableTranslation(record)) {
     return "No translation requested";
+  }
+  // A repeated Transcribe event would find the same translation: the client
+  // token makes Translate return the job it already started, whose state
+  // change handler records its outcome. Only a translation that failed before
+  // Translate accepted it is started again.
+  if (
+    record.translationJob?.jobId ||
+    record.translationJob?.status === "COMPLETED"
+  ) {
+    return "Translation already started";
   }
   const targetLanguage = record.metadata.targetlanguage!;
 
@@ -99,6 +115,7 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
       jobId: "",
       status: "FAILED",
       message: `Amazon Translate does not support source language ${transcribeLanguage}`,
+      ...settledNow(),
     });
     return `Unsupported Translate source language: ${transcribeLanguage}`;
   }
@@ -134,6 +151,7 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
       {
         jobId: "",
         status: "COMPLETED",
+        ...settledNow(),
       },
       0,
     );
@@ -159,6 +177,7 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
   );
 
   let startResponse: StartTextTranslationJobCommandOutput | undefined;
+  const startedAt = new Date().toISOString();
   try {
     startResponse = await translateClient.send(
       new StartTextTranslationJobCommand({
@@ -185,10 +204,10 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
     await updateTranslationJob(identityId, jobId, {
       jobId: "",
       status: "FAILED",
-      message:
-        error instanceof Error
-          ? error.message
-          : "Failed to start translation job",
+      // The message can name the job's S3 objects, which the usage log
+      // doesn't keep, so only the error's name is recorded.
+      message: error instanceof Error ? error.name : "Error",
+      ...settledNow(),
     });
     return "Failed to start translation job";
   }
@@ -199,6 +218,7 @@ export const handler = async (event: { detail?: TranscriptionJob }) => {
     {
       jobId: startResponse.JobId ?? "",
       status: startResponse.JobStatus ?? "SUBMITTED",
+      startedAt,
     },
     translationCharacterCount(transcript),
   );

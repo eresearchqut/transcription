@@ -5,11 +5,17 @@ import type { S3Event } from "aws-lambda";
 import xray from "aws-xray-sdk";
 import type { Transcription } from "model";
 
-import { bedrockClientConfig, invokeModel } from "../client/bedrockClient";
+import {
+  BEDROCK_MODEL_ID,
+  bedrockClientConfig,
+  invokeModel,
+  ModelReturnedNoText,
+} from "../client/bedrockClient";
 import s3Client from "../client/s3Client";
 import {
   getTranscription,
   normaliseJobId,
+  summaryFailed,
   summaryKey as updateSummaryKey,
 } from "../service/transcriptionService";
 
@@ -28,6 +34,33 @@ const NO_PREAMBLE_PROMPT =
 if (process.env.NODE_ENV !== "test") {
   xray.captureAWSv3Client(s3Client);
 }
+
+// The usage log keeps no content or storage keys, and error messages can
+// quote either: a parse error quotes the text it failed on, and an S3 denial
+// names the object. Only the error's name is kept, except for a model that
+// returned no text, whose message is ours.
+const failureReason = (error: unknown) => {
+  if (error instanceof ModelReturnedNoText) {
+    return error.message;
+  }
+  return error instanceof Error ? error.name : "Error";
+};
+
+const recordFailure = async (
+  identityId: string,
+  jobId: string,
+  error: unknown,
+  modelId?: string,
+) => {
+  try {
+    await summaryFailed(identityId, jobId, failureReason(error), modelId);
+  } catch (recordError) {
+    console.error(
+      `Failed to record why the summary of ${jobId} failed`,
+      recordError,
+    );
+  }
+};
 
 export const handler = async (event: S3Event) => {
   const promises = [];
@@ -58,6 +91,7 @@ export const handler = async (event: S3Event) => {
         .then(async (generateSummary: boolean) => {
           if (generateSummary) {
             summaryCount += 1;
+            let modelId: string | undefined;
             return s3Client
               .send(new GetObjectCommand({ Bucket: bucketName, Key: key }))
               .then((result) => result.Body?.transformToString())
@@ -69,12 +103,14 @@ export const handler = async (event: S3Event) => {
                 (transcription) =>
                   transcription?.results.transcripts.at(0)?.transcript,
               )
-              .then((transcript: string) =>
-                invokeModel(
+              .then((transcript: string) => {
+                modelId = BEDROCK_MODEL_ID;
+                return invokeModel(
                   bedrockClient,
                   `${GENERATE_SUMMARY_PROMPT} <transcript>${transcript}</transcript> ${NO_PREAMBLE_PROMPT}`,
-                ),
-              )
+                  modelId,
+                );
+              })
               .then(async ({ text, usage }) => {
                 await s3Client.send(
                   new PutObjectCommand({
@@ -83,7 +119,19 @@ export const handler = async (event: S3Event) => {
                     Body: text,
                   }),
                 );
-                return updateSummaryKey(identityId, jobId, summaryKey, usage);
+                return updateSummaryKey(
+                  identityId,
+                  jobId,
+                  summaryKey,
+                  BEDROCK_MODEL_ID,
+                  usage,
+                );
+              })
+              .catch(async (error) => {
+                // Lambda retries the invocation, and the retry's outcome
+                // replaces this one.
+                await recordFailure(identityId, jobId, error, modelId);
+                throw error;
               });
           } else {
             return Promise.resolve({});

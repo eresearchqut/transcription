@@ -502,6 +502,13 @@ export class ApiStack extends cdk.Stack {
       },
     );
     dataTable.grantReadWriteData(jobStateChangeFunction);
+    jobStateChangeFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["transcribe:GetTranscriptionJob"],
+        resources: ["*"],
+        effect: iam.Effect.ALLOW,
+      }),
+    );
 
     const copyOutputFunction = new NodejsFunction(this, "CopyOutputFunction", {
       runtime: lambda.Runtime.NODEJS_24_X,

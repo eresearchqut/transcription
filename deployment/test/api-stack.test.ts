@@ -290,6 +290,26 @@ describe("ApiStack", () => {
         },
       });
     });
+    it("lets the job state change function read the job's media format", () => {
+      const stack = template();
+      const role = new Capture();
+      stack.hasResourceProperties("AWS::Lambda::Function", {
+        Description:
+          "Updates transcription job state when triggered by S3 events",
+        Role: { "Fn::GetAtt": role },
+      });
+      stack.hasResourceProperties("AWS::IAM::Policy", {
+        Roles: [{ Ref: role.asArray()[0] }],
+        PolicyDocument: {
+          Statement: Match.arrayWith([
+            Match.objectLike({
+              Action: "transcribe:GetTranscriptionJob",
+              Effect: "Allow",
+            }),
+          ]),
+        },
+      });
+    });
   });
 
   describe("with no dmp configured", () => {

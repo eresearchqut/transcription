@@ -63,6 +63,14 @@ const putRecord = (metadata: Record<string, unknown>) =>
     }),
   );
 
+/** A translation settled without Translate starts and finishes together. */
+const expectSettledHere = (record: Transcription) => {
+  expect(record.translationJob?.startedAt).toEqual(expect.any(String));
+  expect(record.translationJob?.completedAt).toEqual(
+    record.translationJob?.startedAt,
+  );
+};
+
 describe("translateStartHandler", () => {
   const s3ClientMock = mockClient(S3Client);
   const transcribeClientMock = mockClient(TranscribeClient);
@@ -120,6 +128,7 @@ describe("translateStartHandler", () => {
     expect(record.translationJob).toEqual({
       jobId: "tjid",
       status: "SUBMITTED",
+      startedAt: expect.any(String),
     });
     expect(record.translationCharacters).toEqual(24);
   });
@@ -146,6 +155,7 @@ describe("translateStartHandler", () => {
     );
     expect(record.translationJob?.status).toEqual("COMPLETED");
     expect(record.translationCharacters).toEqual(0);
+    expectSettledHere(record);
   });
 
   test("persists FAILED when the source language is not supported by Translate", async () => {
@@ -163,6 +173,7 @@ describe("translateStartHandler", () => {
     const record = (await getResource(identityId, jobId)) as Transcription;
     expect(record.translationJob?.status).toEqual("FAILED");
     expect(record.translationJob?.message).toContain("ab-GE");
+    expectSettledHere(record);
   });
 
   test("persists FAILED when Translate rejects the start request", async () => {
@@ -172,16 +183,59 @@ describe("translateStartHandler", () => {
       .resolves({ TranscriptionJob: { LanguageCode: "en-US" } });
     translateClientMock
       .on(StartTextTranslationJobCommand)
-      .rejects(new Error("UnsupportedLanguagePairException: en -> es"));
+      .rejects(
+        Object.assign(
+          new Error(
+            `Amazon Translate couldn't read s3://${bucket}/translations/input/${identityId}/${jobId}/`,
+          ),
+          { name: "InvalidRequestException" },
+        ),
+      );
 
     const result = await handler({ detail: { TranscriptionJobName: jobName } });
 
     expect(result).toContain("Failed to start translation job");
     const record = (await getResource(identityId, jobId)) as Transcription;
     expect(record.translationJob?.status).toEqual("FAILED");
-    expect(record.translationJob?.message).toContain(
-      "UnsupportedLanguagePairException",
+    expect(record.translationJob?.message).toEqual("InvalidRequestException");
+    expectSettledHere(record);
+  });
+
+  test.each([
+    { jobId: "tjid", status: "IN_PROGRESS" },
+    {
+      jobId: "tjid",
+      status: "COMPLETED",
+      startedAt: "2026-12-01T01:00:00.000Z",
+      completedAt: "2026-12-01T01:15:00.000Z",
+    },
+    {
+      jobId: "",
+      status: "COMPLETED",
+      startedAt: "2026-12-01T01:00:00.000Z",
+      completedAt: "2026-12-01T01:00:00.000Z",
+    },
+  ])("leaves a $status translation alone when the Transcribe event repeats", async (translationJob) => {
+    await dynamoDBClient.send(
+      new PutItemCommand({
+        TableName: tableName,
+        Item: marshall({
+          pk: identityId,
+          sk: jobId,
+          metadata: { targetlanguage: "es" },
+          translationJob,
+        }),
+      }),
     );
+
+    const result = await handler({ detail: { TranscriptionJobName: jobName } });
+
+    expect(result).toEqual("Translation already started");
+    expect(translateClientMock).not.toHaveReceivedCommand(
+      StartTextTranslationJobCommand,
+    );
+    const record = (await getResource(identityId, jobId)) as Transcription;
+    expect(record.translationJob).toEqual(translationJob);
   });
 
   test("does nothing when no target language is requested", async () => {

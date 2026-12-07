@@ -64,12 +64,24 @@ export const handler = async (event: {
   }
   const jobId = normaliseJobId(rawJobId);
   const status = job.JobStatus ?? event.detail?.jobStatus ?? "FAILED";
+  const times = {
+    startedAt: job.SubmittedTime?.toISOString(),
+    completedAt: (job.EndTime ?? new Date()).toISOString(),
+  };
 
   if (status !== "COMPLETED") {
+    // Translate's message can name the job's S3 objects, which the usage log
+    // doesn't keep, so it is only logged.
+    console.error("Translation job did not complete", {
+      translateJobId,
+      status,
+      message: job.Message,
+    });
     await updateTranslationJob(identityId, jobId, {
       jobId: translateJobId,
       status,
-      message: job.Message ?? "Translation job did not complete successfully",
+      message: "Translation job did not complete successfully",
+      ...times,
     });
     return `Translation job ${translateJobId} ${status}`;
   }
@@ -101,6 +113,7 @@ export const handler = async (event: {
       jobId: translateJobId,
       status: "FAILED",
       message: "Translation output was empty",
+      ...times,
     });
     return "Empty translation output";
   }
@@ -137,6 +150,7 @@ export const handler = async (event: {
   await updateTranslationJob(identityId, jobId, {
     jobId: translateJobId,
     status: "COMPLETED",
+    ...times,
   });
 
   return `Translated transcript written for ${identityId}/${jobId} (${targetLanguage})`;

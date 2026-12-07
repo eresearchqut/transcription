@@ -87,6 +87,8 @@ describe("translateJobStateChangeHandler", () => {
         JobStatus: "COMPLETED",
         TargetLanguageCodes: ["es"],
         OutputDataConfig: { S3Uri: `s3://${bucket}/${outputPrefix}` },
+        SubmittedTime: new Date("2026-12-01T01:00:00.000Z"),
+        EndTime: new Date("2026-12-01T01:15:00.000Z"),
       },
     });
     s3ClientMock
@@ -135,7 +137,12 @@ describe("translateJobStateChangeHandler", () => {
     expect(record.translationKey).toEqual(
       `users/${identityId}/translations/${jobId}/es`,
     );
-    expect(record.translationJob?.status).toEqual("COMPLETED");
+    expect(record.translationJob).toEqual({
+      jobId: translateJobId,
+      status: "COMPLETED",
+      startedAt: "2026-12-01T01:00:00.000Z",
+      completedAt: "2026-12-01T01:15:00.000Z",
+    });
   });
 
   test("reads the redacted transcript key for PII-redacted jobs", async () => {
@@ -174,6 +181,8 @@ describe("translateJobStateChangeHandler", () => {
         JobName: jobName,
         JobStatus: "STOPPED",
         Message: "manually stopped",
+        SubmittedTime: new Date("2026-12-01T01:00:00.000Z"),
+        EndTime: new Date("2026-12-01T01:05:00.000Z"),
       },
     });
 
@@ -184,8 +193,13 @@ describe("translateJobStateChangeHandler", () => {
     expect(result).toContain("STOPPED");
     expect(s3ClientMock).not.toHaveReceivedCommand(PutObjectCommand);
     const record = (await getResource(identityId, jobId)) as Transcription;
-    expect(record.translationJob?.status).toEqual("STOPPED");
-    expect(record.translationJob?.message).toEqual("manually stopped");
+    expect(record.translationJob).toEqual({
+      jobId: translateJobId,
+      status: "STOPPED",
+      message: "Translation job did not complete successfully",
+      startedAt: "2026-12-01T01:00:00.000Z",
+      completedAt: "2026-12-01T01:05:00.000Z",
+    });
   });
 
   test("records failure without writing an artifact when the job fails", async () => {
@@ -194,7 +208,7 @@ describe("translateJobStateChangeHandler", () => {
       TextTranslationJobProperties: {
         JobName: jobName,
         JobStatus: "FAILED",
-        Message: "boom",
+        Message: `Couldn't read s3://${bucket}/translations/input/${identityId}/${jobId}/`,
       },
     });
 
@@ -206,6 +220,42 @@ describe("translateJobStateChangeHandler", () => {
     expect(s3ClientMock).not.toHaveReceivedCommand(PutObjectCommand);
     const record = (await getResource(identityId, jobId)) as Transcription;
     expect(record.translationJob?.status).toEqual("FAILED");
-    expect(record.translationJob?.message).toEqual("boom");
+    expect(record.translationJob?.message).toEqual(
+      "Translation job did not complete successfully",
+    );
+    // Translate reported no end time, so the handler's own is used.
+    expect(record.translationJob?.completedAt).toEqual(expect.any(String));
+  });
+
+  test("records failure when the translated output is empty", async () => {
+    await putRecord({ targetlanguage: "es" });
+    translateClientMock.on(DescribeTextTranslationJobCommand).resolves({
+      TextTranslationJobProperties: {
+        JobName: jobName,
+        JobStatus: "COMPLETED",
+        TargetLanguageCodes: ["es"],
+        OutputDataConfig: { S3Uri: `s3://${bucket}/${outputPrefix}` },
+        SubmittedTime: new Date("2026-12-01T01:00:00.000Z"),
+        EndTime: new Date("2026-12-01T01:15:00.000Z"),
+      },
+    });
+    s3ClientMock
+      .on(GetObjectCommand, { Key: `${outputPrefix}es.source.xlf` })
+      .resolves(stream(""));
+
+    const result = await handler({
+      detail: { jobId: translateJobId, jobStatus: "COMPLETED" },
+    });
+
+    expect(result).toEqual("Empty translation output");
+    expect(s3ClientMock).not.toHaveReceivedCommand(PutObjectCommand);
+    const record = (await getResource(identityId, jobId)) as Transcription;
+    expect(record.translationJob).toEqual({
+      jobId: translateJobId,
+      status: "FAILED",
+      message: "Translation output was empty",
+      startedAt: "2026-12-01T01:00:00.000Z",
+      completedAt: "2026-12-01T01:15:00.000Z",
+    });
   });
 });

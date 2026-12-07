@@ -202,11 +202,18 @@ describe("usageProjectionHandler", () => {
   });
 
   it("drops failure reasons that the latest image no longer has", async () => {
-    const translated = (translationJob: Record<string, unknown>) =>
+    const translated = (
+      translationJob: Record<string, unknown>,
+      summaryJob: Record<string, unknown> = {
+        status: "COMPLETED",
+        modelId: "au.anthropic.claude-haiku-5-5",
+      },
+    ) =>
       transcriptionRecord({
         metadata: { ...transcriptionRecord().metadata, targetlanguage: "fr" },
         audioSeconds: 612.5,
         jobStatusUpdated: { detail: { TranscriptionJobStatus: "COMPLETED" } },
+        summaryJob,
         translationJob,
       });
     await handler(
@@ -225,11 +232,20 @@ describe("usageProjectionHandler", () => {
         ),
         streamRecord(
           "MODIFY",
-          translated({
-            jobId: "",
-            status: "FAILED",
-            message: "ThrottlingException",
-          }),
+          translated(
+            {
+              jobId: "",
+              status: "FAILED",
+              message: "ThrottlingException",
+              startedAt: "2026-08-06T01:10:00.000Z",
+              completedAt: "2026-08-06T01:10:00.000Z",
+            },
+            {
+              status: "FAILED",
+              modelId: "au.anthropic.claude-haiku-5-5",
+              message: "Too many requests",
+            },
+          ),
           "2",
         ),
         streamRecord(
@@ -248,10 +264,13 @@ describe("usageProjectionHandler", () => {
 
     const record = await getUsageRecord();
     expect(record).not.toHaveProperty("failureReason");
+    expect(record).not.toHaveProperty("summaryFailureReason");
     expect(record).not.toHaveProperty("translationFailureReason");
+    expect(record).not.toHaveProperty("translationCompletedAt");
     expect(record).toEqual(
       expect.objectContaining({
         status: "COMPLETED",
+        summaryStatus: "COMPLETED",
         translationStatus: "SUBMITTED",
         audioSeconds: 612.5,
         expiredAt: new Date(APPROXIMATE_CREATION_TIME * 1000).toISOString(),

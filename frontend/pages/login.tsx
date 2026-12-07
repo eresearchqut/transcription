@@ -283,7 +283,8 @@ const Login: NextPageWithLayout = () => {
                     </List.Item>
                   )}
                   <List.Item>
-                    Who submitted it, and when it started and finished
+                    Who submitted it, and when it and any translation started
+                    and finished
                   </List.Item>
                   <List.Item>
                     The languages, media format, and options chosen, such as PII
@@ -291,11 +292,12 @@ const Login: NextPageWithLayout = () => {
                   </List.Item>
                   <List.Item>
                     How much was processed: minutes of audio, bytes uploaded,
-                    summary tokens, and translated characters
+                    translated characters, and the AI model and tokens used for
+                    a summary
                   </List.Item>
                   <List.Item>
-                    Whether the transcription succeeded, and why it failed if it
-                    did not
+                    Whether the transcription, summary, and translation
+                    succeeded, and why any of them failed
                   </List.Item>
                 </List.Root>
                 <Text mt={2}>
